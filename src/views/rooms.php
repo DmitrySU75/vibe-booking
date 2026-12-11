@@ -64,6 +64,32 @@
         <?php endforeach; ?>
         </tbody>
     </table>
+    <?php if (can('rooms.edit')): ?>
+    <hr>
+    <details>
+        <summary class="link">Добавить объект</summary>
+        <form class="stack box" method="post" action="/objects/save">
+            <?= csrf_field() ?>
+            <label>Название<input name="name" required maxlength="120" placeholder="Корпус №2"></label>
+            <label>Локация
+                <select name="location_id">
+                    <option value="0">— не указана —</option>
+                    <?php foreach ($locations as $loc): ?>
+                        <option value="<?= (int)$loc['id'] ?>"><?= e((string)$loc['name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>Адрес<input name="address" maxlength="255"></label>
+            <div class="row">
+                <label>Мест<input name="capacity_places" value="2"></label>
+                <label>Площадь, м²<input name="area_m2" value="0"></label>
+            </div>
+            <label class="check"><input type="checkbox" name="extra_place" value="1"> Есть одно дополнительное место</label>
+            <label class="check"><input type="checkbox" name="active" value="1" checked> Действует</label>
+            <button class="btn btn-sm" type="submit">Добавить объект</button>
+        </form>
+    </details>
+    <?php endif; ?>
 </section>
 
 <section class="card">
