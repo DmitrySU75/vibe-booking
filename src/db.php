@@ -289,6 +289,11 @@ function db_upgrade(PDO $pdo): void
             'company_id'        => "INT UNSIGNED NULL",
             'payment_method_id' => "INT UNSIGNED NULL",
             'bank_account_id'   => "INT UNSIGNED NULL",
+            'b24_entity_id'     => "INT UNSIGNED NULL",
+            'b24_entity_type'   => "VARCHAR(8) NOT NULL DEFAULT ''",
+        ],
+        'guests' => [
+            'b24_contact_id' => "INT UNSIGNED NULL",
         ],
         'payments' => [
             'company_id'        => "INT UNSIGNED NULL",
@@ -345,6 +350,11 @@ function db_upgrade(PDO $pdo): void
             'company_id'        => 'INTEGER NULL',
             'payment_method_id' => 'INTEGER NULL',
             'bank_account_id'   => 'INTEGER NULL',
+            'b24_entity_id'     => 'INTEGER NULL',
+            'b24_entity_type'   => "TEXT NOT NULL DEFAULT ''",
+        ],
+        'guests' => [
+            'b24_contact_id' => 'INTEGER NULL',
         ],
         'payments' => [
             'company_id'        => 'INTEGER NULL',

@@ -30,6 +30,7 @@ require __DIR__ . '/../src/mailer.php';
 require __DIR__ . '/../src/notify.php';
 require __DIR__ . '/../src/one_c.php';
 require __DIR__ . '/../src/b24.php';
+require __DIR__ . '/../src/b24_crm.php';
 require __DIR__ . '/../src/scope.php';
 require __DIR__ . '/../src/audit.php';
 require __DIR__ . '/../src/companies.php';
@@ -198,6 +199,11 @@ function dispatch(string $method, string $path): void
         require_perm('channels.manage');
         csrf_check();
         json_out(['ok' => true, 'result' => outbox_flush(50)]);
+    }
+    // События от CRM: исходящий вебхук Битрикс24 (смена стадии сделки/лида).
+    if ($path === '/api/b24/event' && $method === 'POST') {
+        api_b24_event();
+        return;
     }
 
     // Всё остальное — кабинет
@@ -566,6 +572,12 @@ function dispatch(string $method, string $path): void
         require_perm('settings.manage');
         csrf_check();
         action_one_c_test();
+        return;
+    }
+    if ($path === '/settings/b24-test' && $method === 'POST') {
+        require_perm('settings.manage');
+        csrf_check();
+        action_settings_b24_test();
         return;
     }
 

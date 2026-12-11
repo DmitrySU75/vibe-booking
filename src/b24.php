@@ -137,10 +137,93 @@ function b24_users_parse(array $payload, int $status): array
 }
 
 /**
- * Активные сотрудники портала через POST /users/search (прокси VibeCode).
+ * Активные сотрудники портала.
+ *
+ * На собственном хостинге список читается напрямую через входящий вебхук
+ * портала (user.get). На платформе VibeCode — через её прокси /users/search.
  * Возвращает ['ok' => bool, 'users' => [...], 'error' => string, 'kind' => string].
  */
 function b24_users_fetch(): array
+{
+    if (function_exists('b24_crm_config')) {
+        $cfg = b24_crm_config();
+        if (trim((string)($cfg['webhook'] ?? '')) !== '') {
+            return b24_users_fetch_rest();
+        }
+    }
+    return b24_users_fetch_proxy();
+}
+
+/**
+ * Список сотрудников через входящий вебхук портала: POST user.get
+ * с постраничностью start. Строки приводим к форме прокси и разбираем
+ * общим парсером.
+ */
+function b24_users_fetch_rest(): array
+{
+    $users = [];
+    $seen = [];
+    $start = 0;
+    $page = 50;
+    $guard = 40;
+
+    while ($guard-- > 0) {
+        $r = b24_call('user.get', [
+            'FILTER' => ['ACTIVE' => 'Y'],
+            'SELECT' => ['ID', 'NAME', 'LAST_NAME', 'EMAIL', 'WORK_POSITION', 'ACTIVE'],
+            'start'  => $start,
+        ], 60);
+        if (!$r['ok']) {
+            $kind = match ($r['error']) {
+                'INVALID_TOKEN', 'EXPIRED'             => 'denied',
+                'INSUFFICIENT_SCOPE'                   => 'scope_denied',
+                'QUERY_LIMIT_EXCEEDED'                 => 'rate_limited',
+                'network', 'bad_json'                  => 'portal_error',
+                default                                => 'failed',
+            };
+            return ['ok' => false, 'users' => [], 'kind' => $kind,
+                'error' => b24_failure_message($kind) . ' ' . $r['error_description']];
+        }
+        $rows = is_array($r['result']) ? $r['result'] : [];
+        $mapped = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $active = $row['ACTIVE'] ?? 'Y';
+            $mapped[] = [
+                'id'           => (int)($row['ID'] ?? 0),
+                'name'         => (string)($row['NAME'] ?? ''),
+                'lastName'     => (string)($row['LAST_NAME'] ?? ''),
+                'email'        => (string)($row['EMAIL'] ?? ''),
+                'workPosition' => (string)($row['WORK_POSITION'] ?? ''),
+                'active'       => $active === true || $active === 'Y' || $active === '1' || $active === 1,
+            ];
+        }
+        $parsed = b24_users_parse(['success' => true, 'result' => $mapped], 200);
+        foreach ($parsed['users'] as $user) {
+            if (isset($seen[$user['id']])) {
+                continue;
+            }
+            $seen[$user['id']] = true;
+            $users[] = $user;
+        }
+        if (count($rows) < $page) {
+            break;
+        }
+        $start += $page;
+    }
+
+    if (!$users) {
+        return ['ok' => false, 'users' => [], 'kind' => 'empty', 'error' => 'Портал не вернул ни одного активного сотрудника.'];
+    }
+    return ['ok' => true, 'users' => $users, 'kind' => '', 'error' => ''];
+}
+
+/**
+ * Сотрудники через прокси платформы (только внутри VibeCode).
+ */
+function b24_users_fetch_proxy(): array
 {
     $cfg = b24_env();
     if ($cfg['key'] === '' || $cfg['base'] === '') {

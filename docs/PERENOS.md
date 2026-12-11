@@ -255,6 +255,9 @@ sudo certbot --nginx -d booking.example.ru
 # очередь выгрузки в каналы — каждые 5 минут
 */5 * * * * www-data /usr/bin/php /var/www/booking/bin/flush.php >> /var/log/booking-flush.log 2>&1
 
+# очередь выгрузки в Битрикс24 — каждые 3 минуты
+*/3 * * * * www-data /usr/bin/php /var/www/booking/bin/b24_flush.php >> /var/log/booking-b24.log 2>&1
+
 # бэкап базы — каждую ночь, храним 14 дней
 0 3 * * * mysqldump -u booking -p<пароль> avs_booking | gzip > /backup/booking-$(date +\%F).sql.gz
 ```

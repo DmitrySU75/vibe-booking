@@ -6,6 +6,10 @@
         <p class="muted">
             <span class="pill st-<?= e($b['status']) ?>"><?= e($statuses[$b['status']] ?? $b['status']) ?></span>
             · создана <?= e(dd((string)$b['created_at'])) ?>
+            <?php if ((int)($b['b24_entity_id'] ?? 0) > 0 && function_exists('b24_portal_url') && b24_portal_url() !== ''): ?>
+                · <a href="<?= e(b24_portal_url() . '/crm/' . ((string)($b['b24_entity_type'] ?? 'deal') === 'lead' ? 'lead' : 'deal') . '/details/' . (int)$b['b24_entity_id'] . '/') ?>"
+                     target="_blank" rel="noopener">открыть в Битрикс24 ↗</a>
+            <?php endif; ?>
         </p>
     </div>
     <div class="topbar-actions">

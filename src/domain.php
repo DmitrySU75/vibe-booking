@@ -758,6 +758,9 @@ function booking_create(array $data, bool $managed = false): array
             outbox_push('booking.created', booking_get($bookingId));
             roistat_push('booking.created', booking_get($bookingId));
         }
+        if (function_exists('b24_push')) {
+            b24_push('booking_created', booking_get($bookingId));
+        }
 
         return ['ok' => true, 'id' => $bookingId, 'code' => $code];
     } catch (Throwable $e) {
@@ -888,6 +891,9 @@ function booking_update(int $id, array $data, string $user): array
         booking_log($id, $user, 'update', $data);
         $pdo->commit();
         outbox_push('booking.updated', booking_get($id));
+        if (function_exists('b24_push')) {
+            b24_push('booking_updated', booking_get($id));
+        }
         return ['ok' => true];
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -908,6 +914,9 @@ function booking_cancel(int $id, string $reason, string $user): array
     $stmt->execute([mb_substr($reason, 0, 250), $id]);
     booking_log($id, $user, 'cancel', ['reason' => $reason]);
     outbox_push('booking.cancelled', ['id' => $id, 'code' => $booking['code']]);
+    if (function_exists('b24_push')) {
+        b24_push('booking_cancelled', booking_get($id));
+    }
     return ['ok' => true];
 }
 
@@ -1114,6 +1123,13 @@ function payment_add(int $bookingId, float $amount, string $method, string $comm
     $paid = booking_paid($bookingId);
     db()->prepare('UPDATE bookings SET prepaid = ?, updated_at = NOW() WHERE id = ?')->execute([$paid, $bookingId]);
     booking_log($bookingId, $user, 'payment', ['amount' => $amount, 'method' => $method]);
+    if (function_exists('b24_push')) {
+        b24_push('payment_received', booking_get($bookingId), [
+            'amount'          => $amount,
+            'method'          => $method,
+            'payment_comment' => $comment,
+        ]);
+    }
 
     // Оплата получена — удержание превращается в подтверждённую бронь.
     $stmt = db()->prepare("UPDATE bookings

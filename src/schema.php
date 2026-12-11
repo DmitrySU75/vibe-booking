@@ -117,6 +117,7 @@ return [
         phone VARCHAR(32) NOT NULL DEFAULT '',
         email VARCHAR(120) NOT NULL DEFAULT '',
         country VARCHAR(80) NOT NULL DEFAULT '',
+        b24_contact_id INT UNSIGNED NULL,
         note TEXT NULL,
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME NULL,
@@ -162,6 +163,8 @@ return [
         channel_id INT UNSIGNED NULL,
         external_id VARCHAR(120) NULL,
         roistat_visit VARCHAR(64) NOT NULL DEFAULT '',
+        b24_entity_id INT UNSIGNED NULL,
+        b24_entity_type VARCHAR(8) NOT NULL DEFAULT '',
         comment TEXT NULL,
         created_by VARCHAR(120) NOT NULL DEFAULT '',
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -445,6 +448,20 @@ return [
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME NULL,
         KEY idx_1c_status (status)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS b24_outbox (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        booking_id INT UNSIGNED NULL,
+        event VARCHAR(32) NOT NULL,
+        payload MEDIUMTEXT NOT NULL,
+        status VARCHAR(16) NOT NULL DEFAULT 'NEW',
+        attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        last_error VARCHAR(500) NOT NULL DEFAULT '',
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NULL,
+        KEY idx_b24_status (status),
+        KEY idx_b24_booking (booking_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
     "CREATE TABLE IF NOT EXISTS locations (

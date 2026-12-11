@@ -83,6 +83,14 @@ function page_settings_scope(): void
         $effective[$key] = setting_eff($key, $ctx['location_id'], $ctx['direction_id']);
     }
 
+    $b24Queue = [];
+    try {
+        $b24Queue = db()->query("SELECT status, COUNT(*) AS c FROM b24_outbox GROUP BY status")
+            ->fetchAll(PDO::FETCH_KEY_PAIR) ?: [];
+    } catch (Throwable $e) {
+        // таблица появится после миграции — не ломаем страницу
+    }
+
     view('settings_scope', [
         'ctx'        => $ctx,
         'locations'  => $locations,
@@ -90,6 +98,7 @@ function page_settings_scope(): void
         'values'     => $values,
         'effective'  => $effective,
         'scopeAll'   => setting_scopes(),
+        'b24Queue'   => $b24Queue,
         'active'     => 'settings',
     ], 'layout');
 }

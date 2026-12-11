@@ -181,6 +181,46 @@
     </form>
 </section>
 
+<?php if ($ctx['scope'] === 'global'): ?>
+    <?php $b24 = $values['b24']; ?>
+    <section class="card">
+        <h2>Интеграция с Битрикс24</h2>
+        <p class="muted small">Обмен с CRM портала: брони и оплаты уходят в сделки (или лиды), гости — в контакты,
+            смена стадии в CRM меняет статус брони. Подключение одно на все локации.</p>
+        <form class="stack" method="post" action="/settings/save">
+            <?= csrf_field() ?>
+            <input type="hidden" name="section" value="b24">
+            <label class="check"><input type="checkbox" name="b24_enabled" value="1" <?= !empty($b24['enabled']) ? 'checked' : '' ?>> интеграция включена</label>
+            <label>Входящий вебхук портала<input name="b24_webhook" value="<?= e((string)($b24['webhook'] ?? '')) ?>" maxlength="255" placeholder="https://портал.bitrix24.ru/rest/1/ключ"></label>
+            <p class="muted small">Создаётся в Битрикс24: «Разработчикам» → «Другое» → «Вебхук входящий». Права: <b>crm</b> и <b>user</b>.</p>
+            <label>Тип записи в CRM
+                <select name="b24_mode">
+                    <option value="deal" <?= ($b24['mode'] ?? 'deal') === 'deal' ? 'selected' : '' ?>>Сделка</option>
+                    <option value="lead" <?= ($b24['mode'] ?? '') === 'lead' ? 'selected' : '' ?>>Лид</option>
+                </select>
+            </label>
+            <label>Код приложения (для ответов от CRM)<input name="b24_app_token" value="<?= e((string)($b24['app_token'] ?? '')) ?>" maxlength="64" placeholder="случайная строка"></label>
+            <button class="btn" type="submit">Сохранить интеграцию</button>
+        </form>
+        <form class="row" method="post" action="/settings/b24-test" style="margin-top:12px">
+            <?= csrf_field() ?>
+            <button class="btn btn-ghost" type="submit">Проверить подключение</button>
+        </form>
+        <?php
+        $q = $b24Queue ?? [];
+        if ($q): ?>
+            <p class="muted small">Очередь в CRM:
+                новых <?= (int)($q['NEW'] ?? 0) ?>, не доставлено <?= (int)($q['FAILED'] ?? 0) ?>,
+                доставлено <?= (int)($q['SENT'] ?? 0) ?>.
+                Отправка — cron: <code>php bin/b24_flush.php</code>.</p>
+        <?php endif; ?>
+        <p class="muted small">Синхронизация статусов из CRM: в Битрикс24 создайте исходящий вебхук
+            на событие <code>ONCRMDEALUPDATE</code> (для лидов — <code>ONCRMLEADUPDATE</code>) с адресом
+            <code><?= e(rtrim((string)($_SERVER['REQUEST_SCHEME'] ?? 'https'), '/') . '://' . (string)($_SERVER['HTTP_HOST'] ?? 'домен')) ?>/api/b24/event</code>
+            и тем же кодом приложения. Отмена сделки → бронь отменена, «Успешно» → выезд.</p>
+    </section>
+<?php endif; ?>
+
 <section class="card">
     <h2>Проверка почты</h2>
     <form class="row" method="post" action="/settings/mail-test">

@@ -256,6 +256,9 @@ function action_booking_status(int $id): void
                 'new_value' => $status,
             ]);
             one_c_push('booking_updated', booking_get($id));
+            if (function_exists('b24_push')) {
+                b24_push('booking_updated', booking_get($id));
+            }
         }
         flash('success', 'Статус брони обновлён.');
     }
@@ -752,11 +755,24 @@ function action_settings_save(): void
     }
 
     if (post('section') === 'b24') {
+        $webhook = mb_substr(trim((string)post('b24_webhook')), 0, 255);
+        if ($webhook !== '' && !is_public_https_url($webhook)) {
+            flash('error', 'Вебхук Битрикс24 должен быть публичным https-адресом вида https://портал.bitrix24.ru/rest/1/ключ.');
+            redirect('/settings');
+        }
+        $mode = post('b24_mode') === 'lead' ? 'lead' : 'deal';
+        $prev = json_decode((string)setting_get('b24', '{}'), true);
+        $appToken = mb_substr(trim((string)post('b24_app_token')), 0, 64);
+        if ($appToken === '' && is_array($prev)) {
+            $appToken = (string)($prev['app_token'] ?? '');
+        }
         setting_set('b24', (string)json_encode([
-            'enabled' => post('b24_enabled') === '1',
-            'webhook' => mb_substr(post('b24_webhook'), 0, 255),
+            'enabled'   => post('b24_enabled') === '1',
+            'webhook'   => $webhook,
+            'mode'      => $mode,
+            'app_token' => $appToken,
         ], JSON_UNESCAPED_UNICODE));
-        flash('success', 'Настройки интеграции сохранены.');
+        flash('success', 'Настройки интеграции с Битрикс24 сохранены.');
         redirect('/settings');
     }
 
@@ -842,6 +858,25 @@ function action_settings_save(): void
         redirect('/settings');
     }
 
+    redirect('/settings');
+}
+
+/**
+ * Проверка связи с порталом Битрикс24 из настроек.
+ */
+function action_settings_b24_test(): void
+{
+    if (!b24_crm_ready()) {
+        flash('error', 'Включите интеграцию и укажите входящий вебхук — затем повторите проверку.');
+        redirect('/settings');
+    }
+    $p = b24_profile();
+    if ($p['ok']) {
+        flash('success', 'Связь с порталом есть: ' . ($p['portal'] !== '' ? $p['portal'] : 'домен не определён')
+            . ($p['user'] !== '' ? ', пользователь ключа: ' . $p['user'] : '') . '.');
+    } else {
+        flash('error', 'Портал не ответил: ' . $p['error']);
+    }
     redirect('/settings');
 }
 
