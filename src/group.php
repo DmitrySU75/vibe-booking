@@ -1,0 +1,579 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Групповое бронирование: одна заявка на несколько активов.
+ *
+ * Три части:
+ *  1. удержания (hold) — короткая блокировка активов, пока гость платит;
+ *  2. проверка пачки активов одной операцией;
+ *  3. группа: заявка, позиции, агрегация статусов, отмена части.
+ *
+ * Инварианты: частичного захвата не бывает; повтор события не создаёт вторую
+ * группу (номер группы — идемпотентный ключ); статус группы — производное
+ * от статусов позиций.
+ */
+
+final class GroupError extends RuntimeException
+{
+}
+
+function group_code(): string
+{
+    return 'G' . strtoupper(bin2hex(random_bytes(3)));
+}
+
+function hold_ttl_minutes(): int
+{
+    return max(5, min(240, (int)setting_get('hold_ttl_minutes', '20')));
+}
+
+function holds_purge(): void
+{
+    try {
+        $stmt = db()->prepare('DELETE FROM holds WHERE expires_at <= ?');
+        $stmt->execute([now()]);
+    } catch (Throwable $e) {
+        app_log('holds purge failed', ['error' => $e->getMessage()]);
+    }
+}
+
+/**
+ * Занят ли актив чужим удержанием. Удержание группы-владельца можно исключить.
+ */
+function holds_conflict_room(
+    int $roomId,
+    string $dateIn,
+    string $dateOut,
+    string $kind = 'NIGHT',
+    string $timeFrom = '',
+    string $timeTo = '',
+    ?string $ignoreHoldCode = null
+): bool {
+    holds_purge();
+    $sql = 'SELECT kind, time_from, time_to FROM holds
+        WHERE room_id = ? AND expires_at > ? AND date_from < ? AND date_to > ?';
+    $params = [$roomId, now(), $dateOut, $dateIn];
+    if ($ignoreHoldCode !== null && $ignoreHoldCode !== '') {
+        $sql .= ' AND hold_code <> ?';
+        $params[] = $ignoreHoldCode;
+    }
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+    if (!$rows) {
+        return false;
+    }
+    if ($kind !== 'HOUR') {
+        return true;
+    }
+    $from = time_to_min($timeFrom);
+    $to = time_to_min($timeTo);
+    foreach ($rows as $row) {
+        if (($row['kind'] ?? 'NIGHT') !== 'HOUR') {
+            return true;
+        }
+        if ($from < time_to_min((string)$row['time_to']) && $to > time_to_min((string)$row['time_from'])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Нормализация позиции заявки: приводит типы и даты к одному виду.
+ * Возвращает null, если позиция некорректна.
+ */
+function group_item_normalize(array $item): ?array
+{
+    $roomId = (int)($item['room_id'] ?? 0);
+    if ($roomId <= 0) {
+        return null;
+    }
+    $kind = ($item['kind'] ?? 'NIGHT') === 'HOUR' ? 'HOUR' : 'NIGHT';
+    $dateIn = valid_date($item['date_in'] ?? null);
+    if (!$dateIn) {
+        return null;
+    }
+    $timeFrom = valid_time($item['time_from'] ?? null) ?? '';
+    $timeTo = valid_time($item['time_to'] ?? null) ?? '';
+
+    if ($kind === 'HOUR') {
+        if ($timeFrom === '' || $timeTo === '' || time_to_min($timeTo) <= time_to_min($timeFrom)) {
+            return null;
+        }
+        $dateOut = date('Y-m-d', strtotime($dateIn . ' +1 day'));
+    } else {
+        $dateOut = valid_date($item['date_out'] ?? null);
+        if (!$dateOut || $dateOut <= $dateIn) {
+            return null;
+        }
+        $timeFrom = '';
+        $timeTo = '';
+    }
+
+    return [
+        'room_id'   => $roomId,
+        'kind'      => $kind,
+        'date_in'   => $dateIn,
+        'date_out'  => $dateOut,
+        'time_from' => $timeFrom,
+        'time_to'   => $timeTo,
+        'total'     => isset($item['total']) && (float)$item['total'] > 0 ? (float)$item['total'] : null,
+    ];
+}
+
+/**
+ * Проверка одной позиции: свободна ли, попадает ли в правила, сколько стоит.
+ */
+function group_item_check(array $item, ?string $ignoreHoldCode = null): array
+{
+    $room = room_get((int)$item['room_id']);
+    if (!$room || ($room['status'] ?? 'ACTIVE') !== 'ACTIVE') {
+        return ['ok' => false, 'reason' => 'Актив не найден или выведен из эксплуатации.'];
+    }
+
+    if ($item['kind'] === 'HOUR') {
+        if ((int)($room['hourly_enabled'] ?? 0) !== 1) {
+            return ['ok' => false, 'reason' => 'Актив не сдаётся почасово.'];
+        }
+        if (!hourly_allowed_on($room, (string)$item['date_in'])) {
+            return ['ok' => false, 'reason' => 'На эту дату почасовая аренда не разрешена.'];
+        }
+        $openFrom = time_to_min((string)$room['hourly_from']);
+        $openTo = time_to_min((string)$room['hourly_to']);
+        $need = max(30, ((int)$room['hourly_block_hours']) * 60);
+        if (time_to_min((string)$item['time_from']) < $openFrom
+            || time_to_min((string)$item['time_to']) > $openTo
+            || (time_to_min((string)$item['time_to']) - time_to_min((string)$item['time_from'])) < $need) {
+            return ['ok' => false, 'reason' => 'Время вне окна работы или короче минимального блока.'];
+        }
+        if (hourly_conflicts((int)$item['room_id'], (string)$item['date_in'], (string)$item['time_from'], (string)$item['time_to'], null, $ignoreHoldCode)) {
+            return ['ok' => false, 'reason' => 'Это время уже занято.'];
+        }
+        $price = $item['total'] ?? hourly_price($room, (string)$item['time_from'], (string)$item['time_to']);
+    } else {
+        if ((int)($room['full_day_only'] ?? 0) === 1 && nights_between((string)$item['date_in'], (string)$item['date_out']) < 1) {
+            return ['ok' => false, 'reason' => 'Актив сдаётся только на полный день.'];
+        }
+        if (!room_is_free((int)$item['room_id'], (string)$item['date_in'], (string)$item['date_out'], null, $ignoreHoldCode)) {
+            return ['ok' => false, 'reason' => 'Актив занят на выбранные даты.'];
+        }
+        $price = $item['total'] ?? stay_total((int)$room['room_type_id'], (string)$item['date_in'], (string)$item['date_out']);
+    }
+
+    return ['ok' => true, 'price' => round((float)$price, 2), 'room' => $room];
+}
+
+/**
+ * Проверка всей пачки. Ничего не пишет в базу.
+ */
+function group_check_items(array $items, ?string $ignoreHoldCode = null): array
+{
+    $result = ['ok' => true, 'items' => [], 'total' => 0.0, 'errors' => []];
+    $seen = [];
+    foreach ($items as $raw) {
+        $item = group_item_normalize((array)$raw);
+        if ($item === null) {
+            $result['ok'] = false;
+            $result['errors'][] = 'Некорректная позиция заявки.';
+            continue;
+        }
+        $key = $item['room_id'] . '|' . $item['date_in'] . '|' . $item['time_from'] . '|' . $item['time_to'];
+        if (isset($seen[$key])) {
+            $result['ok'] = false;
+            $result['errors'][] = 'Актив выбран дважды.';
+            continue;
+        }
+        $seen[$key] = true;
+
+        $check = group_item_check($item, $ignoreHoldCode);
+        $item['price'] = $check['ok'] ? (float)$check['price'] : 0.0;
+        $item['available'] = (bool)$check['ok'];
+        $item['reason'] = (string)($check['reason'] ?? '');
+        if (!$check['ok']) {
+            $result['ok'] = false;
+            $result['errors'][] = $check['reason'];
+        }
+        $result['total'] += $item['price'];
+        unset($item['room']);
+        $result['items'][] = $item;
+    }
+    $result['total'] = round($result['total'], 2);
+    return $result;
+}
+
+/**
+ * Удержание пачки на короткое время. Занятые позиции не захватываются.
+ */
+function hold_create(array $items, string $groupCode, string $user = ''): array
+{
+    $check = group_check_items($items);
+    if (!$check['ok']) {
+        return ['ok' => false, 'error' => implode(' ', array_unique($check['errors'])), 'items' => $check['items']];
+    }
+
+    $holdCode = 'H' . strtoupper(bin2hex(random_bytes(5)));
+    $expires = date('Y-m-d H:i:s', time() + hold_ttl_minutes() * 60);
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare('INSERT INTO holds (hold_code, group_code, room_id, date_from, date_to, kind, time_from, time_to, expires_at, created_by)
+            VALUES (?,?,?,?,?,?,?,?,?,?)');
+        foreach ($check['items'] as $item) {
+            $stmt->execute([
+                $holdCode, $groupCode, (int)$item['room_id'], $item['date_in'], $item['date_out'],
+                $item['kind'], $item['time_from'], $item['time_to'], $expires, mb_substr($user, 0, 120),
+            ]);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log('hold_create failed', ['error' => $e->getMessage()]);
+        return ['ok' => false, 'error' => 'Не удалось закрепить активы. Повторите попытку.'];
+    }
+    return ['ok' => true, 'hold_code' => $holdCode, 'expires_at' => $expires, 'total' => $check['total']];
+}
+
+function hold_release(string $holdCode): void
+{
+    $stmt = db()->prepare('DELETE FROM holds WHERE hold_code = ?');
+    $stmt->execute([$holdCode]);
+}
+
+function holds_for_group(string $groupCode): array
+{
+    $stmt = db()->prepare('SELECT * FROM holds WHERE group_code = ? AND expires_at > ? ORDER BY id');
+    $stmt->execute([$groupCode, now()]);
+    return $stmt->fetchAll();
+}
+
+/**
+ * Статус группы — производное от статусов позиций.
+ */
+function group_status_aggregate(array $statuses): string
+{
+    if (!$statuses) {
+        return 'DRAFT';
+    }
+    $statuses = array_values(array_map('strval', $statuses));
+    $unique = array_values(array_unique($statuses));
+    if ($unique === ['CANCELLED']) {
+        return 'CANCELLED';
+    }
+    if ($unique === ['CHECKOUT']) {
+        return 'CLOSED';
+    }
+    $active = array_values(array_filter($statuses, static fn(string $s): bool => $s !== 'CANCELLED'));
+    if (!$active) {
+        return 'CANCELLED';
+    }
+    if (count($active) !== count($statuses)) {
+        return 'PARTIAL';
+    }
+    if (in_array('CHECKIN', $statuses, true)) {
+        return 'CHECKIN';
+    }
+    if (in_array('AWAITING', $statuses, true)) {
+        return 'AWAITING';
+    }
+    if (in_array('PENDING', $statuses, true)) {
+        return 'PENDING';
+    }
+    return 'CONFIRMED';
+}
+
+/* ---------- Группы ---------- */
+
+function group_get(int $groupId): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM booking_groups WHERE id = ?');
+    $stmt->execute([$groupId]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function group_by_code(string $code): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM booking_groups WHERE code = ?');
+    $stmt->execute([$code]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function group_items(int $groupId): array
+{
+    $stmt = db()->prepare("SELECT b.*, r.name AS room_name, t.name AS type_name, r.direction_id
+        FROM bookings b
+        JOIN rooms r ON r.id = b.room_id
+        JOIN room_types t ON t.id = b.room_type_id
+        WHERE b.group_id = ?
+        ORDER BY b.id");
+    $stmt->execute([$groupId]);
+    return $stmt->fetchAll();
+}
+
+/**
+ * Пересчёт группы: суммы, требуемая предоплата и статус-агрегат.
+ * Всегда вызывается после изменения состава или статуса позиции.
+ */
+function group_recalc(int $groupId): void
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        return;
+    }
+    $items = group_items($groupId);
+    $total = 0.0;
+    $prepay = 0.0;
+    $statuses = [];
+    foreach ($items as $item) {
+        if ((string)$item['status'] === 'CANCELLED') {
+            $statuses[] = 'CANCELLED';
+            continue;
+        }
+        $total += (float)$item['total'];
+        $prepay += (float)$item['prepay_required'];
+        $statuses[] = (string)$item['status'];
+    }
+    $discount = (float)($group['discount_pct'] ?? 0);
+    if ($discount > 0) {
+        $total = round($total * (1 - $discount / 100), 2);
+    }
+
+    $status = group_status_aggregate($statuses);
+    $stmt = db()->prepare('UPDATE booking_groups SET total = ?, prepay_required = ?, status = ?, updated_at = NOW() WHERE id = ?');
+    $stmt->execute([$total, min($prepay, $total), $status, $groupId]);
+}
+
+/**
+ * Создание группы. Одна транзакция на всю заявку: частичного захвата нет.
+ *
+ * $data: guest_id, date_in, date_out, kind, time_from, time_to, adults, children,
+ *        items[], discount_pct, source, comment, created_by, hold_code
+ */
+function group_create(array $data): array
+{
+    $items = [];
+    foreach ((array)($data['items'] ?? []) as $raw) {
+        $item = group_item_normalize((array)$raw);
+        if ($item === null) {
+            return ['ok' => false, 'error' => 'Проверьте даты и время позиций заявки.'];
+        }
+        $items[] = $item;
+    }
+    if (!$items) {
+        return ['ok' => false, 'error' => 'Выберите хотя бы один актив.'];
+    }
+
+    $check = group_check_items($items, (string)($data['hold_code'] ?? '') ?: null);
+    if (!$check['ok']) {
+        return ['ok' => false, 'error' => implode(' ', array_unique($check['errors'])), 'items' => $check['items']];
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        // Блокируем активы в одном порядке — так параллельные заявки не встают в дедлок.
+        $roomIds = array_values(array_unique(array_map(static fn(array $i): int => (int)$i['room_id'], $items)));
+        sort($roomIds);
+        $lock = db_is_mysql() ? ' FOR UPDATE' : '';
+        $in = implode(',', array_fill(0, count($roomIds), '?'));
+        $pdo->prepare('SELECT id FROM rooms WHERE id IN (' . $in . ') ORDER BY id' . $lock)->execute($roomIds);
+
+        $code = group_code();
+        $first = $items[0];
+        $status = (string)($data['status'] ?? 'CONFIRMED');
+        $stmt = $pdo->prepare('INSERT INTO booking_groups
+            (code, guest_id, date_in, date_out, kind, time_from, time_to, adults, children, status, total,
+             discount_pct, source, comment, created_by, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,NOW())');
+        $stmt->execute([
+            $code,
+            !empty($data['guest_id']) ? (int)$data['guest_id'] : null,
+            (string)$first['date_in'],
+            (string)($first['kind'] === 'HOUR' ? $first['date_in'] : $first['date_out']),
+            (string)$first['kind'],
+            (string)$first['time_from'],
+            (string)$first['time_to'],
+            max(1, (int)($data['adults'] ?? 1)),
+            max(0, (int)($data['children'] ?? 0)),
+            'DRAFT',
+            max(0, min(90, (float)($data['discount_pct'] ?? 0))),
+            (string)($data['source'] ?? 'MANUAL'),
+            $data['comment'] ?? null,
+            mb_substr((string)($data['created_by'] ?? 'Система'), 0, 120),
+        ]);
+        $groupId = (int)$pdo->lastInsertId();
+
+        foreach ($items as $item) {
+            $res = booking_create([
+                'room_id'     => $item['room_id'],
+                'date_in'     => $item['date_in'],
+                'date_out'    => $item['date_out'],
+                'kind'        => $item['kind'],
+                'time_from'   => $item['time_from'],
+                'time_to'     => $item['time_to'],
+                'guest_id'    => $data['guest_id'] ?? null,
+                'adults'      => $data['adults'] ?? 1,
+                'children'    => $data['children'] ?? 0,
+                'status'      => $status,
+                'total'       => $item['total'],
+                'source'      => $data['source'] ?? 'MANUAL',
+                'comment'     => $data['comment'] ?? null,
+                'created_by'  => $data['created_by'] ?? 'Система',
+                'group_code'  => $code,
+                'group_id'    => $groupId,
+            ], true);
+            if (!$res['ok']) {
+                throw new GroupError((string)($res['error'] ?? 'Не удалось занять актив.'));
+            }
+        }
+
+        group_recalc($groupId);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log('group_create failed', ['error' => $e->getMessage()]);
+        return ['ok' => false, 'error' => $e instanceof GroupError
+            ? $e->getMessage()
+            : 'Не удалось создать заявку. Повторите попытку.'];
+    }
+
+    if (!empty($data['hold_code'])) {
+        hold_release((string)$data['hold_code']);
+    }
+    $group = group_by_code($code);
+    if ($group) {
+        foreach (group_items((int)$group['id']) as $item) {
+            outbox_push('booking.created', $item);
+        }
+    }
+    return ['ok' => true, 'id' => $groupId, 'code' => $code, 'total' => (float)($group['total'] ?? 0)];
+}
+
+/**
+ * Отмена всей группы — отменяются все живые позиции.
+ */
+function group_cancel(int $groupId, string $reason, string $user): array
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        return ['ok' => false, 'error' => 'Заявка не найдена.'];
+    }
+    foreach (group_items($groupId) as $item) {
+        if ((string)$item['status'] === 'CANCELLED') {
+            continue;
+        }
+        $res = booking_cancel((int)$item['id'], $reason, $user);
+        if (!$res['ok']) {
+            return $res;
+        }
+    }
+    $stmt = db()->prepare("UPDATE booking_groups
+        SET status = 'CANCELLED', cancelled_at = NOW(), cancel_reason = ?, updated_at = NOW()
+        WHERE id = ?");
+    $stmt->execute([mb_substr($reason, 0, 255), $groupId]);
+    group_recalc($groupId);
+    return ['ok' => true];
+}
+
+/**
+ * Добавление позиции в существующую группу: проверка + создание одной брони.
+ */
+function group_add_item(int $groupId, array $rawItem, string $user): array
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        return ['ok' => false, 'error' => 'Заявка не найдена.'];
+    }
+    if (in_array((string)$group['status'], ['CANCELLED', 'CLOSED'], true)) {
+        return ['ok' => false, 'error' => 'Заявка закрыта — позиции не добавляются.'];
+    }
+    $rawItem['guest_id'] = $group['guest_id'];
+    $item = group_item_normalize($rawItem);
+    if ($item === null) {
+        return ['ok' => false, 'error' => 'Проверьте даты и время позиции.'];
+    }
+    $check = group_item_check($item);
+    if (!$check['ok']) {
+        return ['ok' => false, 'error' => (string)$check['reason']];
+    }
+
+    $res = booking_create([
+        'room_id'    => $item['room_id'],
+        'date_in'    => $item['date_in'],
+        'date_out'   => $item['date_out'],
+        'kind'       => $item['kind'],
+        'time_from'  => $item['time_from'],
+        'time_to'    => $item['time_to'],
+        'guest_id'   => $group['guest_id'],
+        'adults'     => $group['adults'],
+        'children'   => $group['children'],
+        'status'     => 'CONFIRMED',
+        'total'      => $item['total'],
+        'source'     => $group['source'],
+        'created_by' => $user,
+        'group_code' => (string)$group['code'],
+        'group_id'   => $groupId,
+    ]);
+    if (!$res['ok']) {
+        return $res;
+    }
+    group_recalc($groupId);
+    return $res;
+}
+
+/**
+ * Снятие позиции из группы: бронь отменяется, группа пересчитывается.
+ */
+function group_remove_item(int $groupId, int $bookingId, string $user): array
+{
+    $items = group_items($groupId);
+    $found = null;
+    foreach ($items as $item) {
+        if ((int)$item['id'] === $bookingId) {
+            $found = $item;
+            break;
+        }
+    }
+    if (!$found) {
+        return ['ok' => false, 'error' => 'Позиция не найдена в этой заявке.'];
+    }
+    if (count($items) <= 1) {
+        return ['ok' => false, 'error' => 'Последнюю позицию снимать нельзя — отмените заявку целиком.'];
+    }
+    $res = booking_cancel($bookingId, 'Снята позиция из групповой заявки', $user);
+    if (!$res['ok']) {
+        return $res;
+    }
+    group_recalc($groupId);
+    return ['ok' => true];
+}
+
+function groups_search(array $filters = [], int $limit = 100): array
+{
+    $sql = 'SELECT g.*, (SELECT COUNT(*) FROM bookings b WHERE b.group_id = g.id) AS items_count
+        FROM booking_groups g WHERE 1=1';
+    $params = [];
+    if (!empty($filters['status'])) {
+        $sql .= ' AND g.status = ?';
+        $params[] = (string)$filters['status'];
+    }
+    if (!empty($filters['from'])) {
+        $sql .= ' AND g.date_out > ?';
+        $params[] = (string)$filters['from'];
+    }
+    if (!empty($filters['to'])) {
+        $sql .= ' AND g.date_in < ?';
+        $params[] = (string)$filters['to'];
+    }
+    $sql .= ' ORDER BY g.id DESC LIMIT ' . max(1, min(500, $limit));
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}

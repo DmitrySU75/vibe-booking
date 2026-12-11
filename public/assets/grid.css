@@ -1,0 +1,157 @@
+/* Шахматка: панель навигации, статистика, карточка брони, свёрнутые категории */
+
+.grid-nav {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
+.grid-stats {
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--line, #e3e6ea);
+    border-radius: 10px;
+    background: var(--card, #fff);
+    font-size: 13px;
+}
+
+.grid-stats b {
+    font-size: 15px;
+}
+
+.grid-group-toggle {
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1;
+    padding: 2px 6px 2px 0;
+    color: inherit;
+}
+
+.grid-group-body.is-collapsed tr:not(.grid-group) {
+    display: none;
+}
+
+.grid-group-body.is-collapsed .grid-group-toggle {
+    transform: rotate(-90deg);
+    display: inline-block;
+}
+
+.grid-cell {
+    position: relative;
+}
+
+.cell-tip {
+    display: none;
+    position: absolute;
+    z-index: 40;
+    top: calc(100% - 2px);
+    left: 0;
+    min-width: 210px;
+    max-width: 280px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #1f2733;
+    color: #fff;
+    font-size: 12px;
+    line-height: 1.35;
+    box-shadow: 0 10px 24px rgba(15, 23, 42, .28);
+    text-align: left;
+    white-space: normal;
+}
+
+.cell-tip > b,
+.cell-tip > span,
+.cell-tip > a {
+    display: block;
+}
+
+.cell-tip .muted {
+    color: #b9c2cf;
+}
+
+.cell-tip a.link {
+    margin-top: 6px;
+    color: #8ab4ff;
+}
+
+.cell-tip .tip-form {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.cell-tip .tip-form select {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 6px;
+    border-radius: 6px;
+    border: 1px solid #3b4657;
+    background: #2a3442;
+    color: #fff;
+    font-size: 12px;
+}
+
+.grid-cell:hover > .cell-tip,
+.grid-cell:focus-within > .cell-tip {
+    display: block;
+}
+
+@media (max-width: 720px) {
+    .cell-tip {
+        position: fixed;
+        left: 8px;
+        right: 8px;
+        top: auto;
+        bottom: 8px;
+        max-width: none;
+    }
+}
+
+/* Печать списка и шахматки: только содержимое отчёта. */
+@media print {
+    .side,
+    .topbar,
+    .filters,
+    .grid-nav,
+    .grid-stats,
+    .grid-legend,
+    .btn,
+    .status-inline select {
+        display: none !important;
+    }
+
+    body.app {
+        background: #fff;
+    }
+
+    .main,
+    .card {
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        box-shadow: none !important;
+    }
+
+    .tbl {
+        width: 100%;
+        font-size: 10pt;
+    }
+
+    .tbl th,
+    .tbl td {
+        padding: 3px 4px;
+    }
+
+    .grid-scroll {
+        overflow: visible !important;
+    }
+
+    .cell-tip {
+        display: none !important;
+    }
+}

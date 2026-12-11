@@ -1,0 +1,909 @@
+<?php
+declare(strict_types=1);
+
+function action_login(): void
+{
+    if (!local_login_allowed()) {
+        http_response_code(404);
+        view('notfound', [], 'plain');
+        return;
+    }
+    $login = mb_substr(post('login'), 0, 64);
+    $password = (string)($_POST['password'] ?? '');
+
+    if ($login === '' || $password === '' || !attempt_local_login($login, $password)) {
+        usleep(400000);
+        http_response_code(422);
+        view('login', ['error' => 'Неверный логин или пароль.'], 'plain');
+        return;
+    }
+    redirect('/');
+}
+
+function action_logout(): void
+{
+    $_SESSION = [];
+    session_destroy();
+    redirect('/login');
+}
+
+function action_booking_create(): void
+{
+    $guestId = post_int('guest_id');
+    if ($guestId <= 0) {
+        $guestId = guest_save(null, [
+            'last_name' => post('last_name'),
+            'first_name' => post('first_name'),
+            'phone' => post('phone'),
+            'email' => post('email'),
+        ]);
+    }
+
+    $roomId = post_int('room_id');
+    $kind = post('kind') === 'HOUR' ? 'HOUR' : 'NIGHT';
+    $timeFrom = trim((string)post('time_from'));
+    $timeTo = trim((string)post('time_to'));
+    if ($kind === 'NIGHT') {
+        // Время заезда и выезда по умолчанию — из настроек объекта.
+        $profile = object_profile_for_room($roomId);
+        if ($timeFrom === '') {
+            $timeFrom = (string)($profile['checkin_time'] ?? '');
+        }
+        if ($timeTo === '') {
+            $timeTo = (string)($profile['checkout_time'] ?? '');
+        }
+    }
+
+    $result = booking_create([
+        'room_id' => $roomId,
+        'date_in' => post('date_in'),
+        'date_out' => post('date_out'),
+        'kind' => $kind,
+        'time_from' => $timeFrom,
+        'time_to' => $timeTo,
+        'adults' => post_int('adults', 1),
+        'children' => post_int('children', 0),
+        'guest_id' => $guestId,
+        'status' => post('status', 'CONFIRMED'),
+        'comment' => post('comment'),
+        'source' => 'MANUAL',
+        'created_by' => user_label(),
+    ]);
+
+    if (!$result['ok']) {
+        flash('error', $result['error']);
+        redirect('/booking/new?in=' . urlencode(post('date_in')) . '&out=' . urlencode(post('date_out')));
+    }
+
+    $newBooking = booking_get((int)$result['id']);
+    // Дополнительные услуги, выбранные при создании брони.
+    $typeRow = db()->prepare('SELECT room_type_id FROM rooms WHERE id = ?');
+    $typeRow->execute([post_int('room_id')]);
+    $tid = (int)$typeRow->fetchColumn();
+    $availableServices = [];
+    foreach (services_for_type($tid) as $s) {
+        $availableServices[(int)$s['id']] = $s;
+    }
+    $serviceRows = [];
+    foreach ((array)($_POST['qty'] ?? []) as $sid => $qty) {
+        $sid = (int)$sid;
+        $qty = max(0, (int)$qty);
+        if (!isset($availableServices[$sid]) || $qty <= 0) {
+            continue;
+        }
+        $max = max(1, (int)$availableServices[$sid]['max_qty']);
+        $serviceRows[$sid] = min($qty, $max);
+    }
+    foreach ($availableServices as $sid => $s) {
+        if (!empty($s['required']) && !isset($serviceRows[$sid])) {
+            $serviceRows[$sid] = max(1, (int)$s['min_qty']);
+        }
+    }
+    if ($serviceRows) {
+        booking_services_replace((int)$result['id'], $serviceRows);
+    }
+    notify_event(($newBooking['status'] ?? '') === 'CONFIRMED' ? 'booking_confirmed' : 'booking_created', (int)$result['id']);
+    one_c_push('booking_created', $newBooking);
+
+    flash('success', 'Бронь ' . $result['code'] . ' создана.');
+    redirect('/booking/' . $result['id']);
+}
+
+/**
+ * Сохранить дополнительные услуги брони: qty[service_id] => количество.
+ */
+function action_booking_services(int $id): void
+{
+    $booking = booking_get($id);
+    if (!$booking) {
+        flash('error', 'Бронь не найдена.');
+        redirect('/bookings');
+    }
+    $typeRow = db()->prepare('SELECT room_type_id FROM rooms WHERE id = ?');
+    $typeRow->execute([(int)$booking['room_id']]);
+    $typeId = (int)$typeRow->fetchColumn();
+
+    $available = [];
+    foreach (services_for_type($typeId) as $s) {
+        $available[(int)$s['id']] = $s;
+    }
+    $posted = (array)($_POST['qty'] ?? []);
+    $rows = [];
+    foreach ($posted as $sid => $qty) {
+        $sid = (int)$sid;
+        if (!isset($available[$sid])) {
+            continue;
+        }
+        $s = $available[$sid];
+        $qty = max(0, (int)$qty);
+        $max = max(1, (int)$s['max_qty']);
+        $min = max(0, (int)$s['min_qty']);
+        if ($qty > 0 && $qty < $min) {
+            $qty = $min;
+        }
+        if ($qty > $max) {
+            $qty = $max;
+        }
+        if ($qty <= 0 && !empty($s['required'])) {
+            $qty = max(1, $min);
+        }
+        if ($qty > 0) {
+            $rows[$sid] = $qty;
+        }
+    }
+    // Обязательные услуги добавляются всегда.
+    foreach ($available as $sid => $s) {
+        if (!empty($s['required']) && !isset($rows[$sid])) {
+            $rows[$sid] = max(1, (int)$s['min_qty']);
+        }
+    }
+
+    booking_services_replace($id, $rows);
+    audit_write([
+        'scope' => 'booking',
+        'action' => 'services',
+        'entity_id' => $id,
+        'new_value' => (string)array_sum($rows),
+    ]);
+    flash('success', 'Услуги брони обновлены.');
+    redirect('/booking/' . $id);
+}
+
+function action_booking_update(int $id): void
+{
+    $before = booking_get($id);
+    $result = booking_update($id, [
+        'room_id' => post_int('room_id'),
+        'date_in' => post('date_in'),
+        'date_out' => post('date_out'),
+        'adults' => post_int('adults', 1),
+        'children' => post_int('children', 0),
+        'status' => post('status'),
+        'total' => post('total'),
+        'comment' => post('comment'),
+        'guest_id' => post_int('guest_id') ?: null,
+    ], user_label());
+
+    if ($result['ok']) {
+        $after = booking_get($id);
+        $prev = (string)($before['status'] ?? '');
+        $now = (string)($after['status'] ?? '');
+        if ($now !== $prev) {
+            if ($now === 'CONFIRMED') {
+                notify_event('booking_confirmed', $id);
+            } elseif ($now === 'CANCELLED') {
+                notify_event('booking_cancelled', $id);
+            }
+        }
+        one_c_push('booking_updated', $after);
+    }
+
+    flash($result['ok'] ? 'success' : 'error', $result['ok'] ? 'Бронь сохранена.' : $result['error']);
+    redirect('/booking/' . $id);
+}
+
+function action_booking_cancel(int $id): void
+{
+    $result = booking_cancel($id, post('reason'), user_label());
+
+    if ($result['ok']) {
+        notify_event('booking_cancelled', $id);
+        one_c_push('booking_cancelled', booking_get($id));
+    }
+
+    flash($result['ok'] ? 'success' : 'error', $result['ok'] ? 'Бронь отменена.' : $result['error']);
+    redirect('/booking/' . $id);
+}
+
+/**
+ * Быстрая смена статуса из шахматки и списка броней.
+ * Возвращает на страницу, с которой пришёл запрос (поле back).
+ */
+function action_booking_status(int $id): void
+{
+    $booking = booking_get($id);
+    if (!$booking) {
+        flash('error', 'Бронь не найдена.');
+        redirect('/grid');
+    }
+
+    $status = (string)post('status');
+    $allowed = array_keys($GLOBALS['APP_CONFIG']['booking_statuses']);
+    if (!in_array($status, $allowed, true)) {
+        flash('error', 'Неизвестный статус брони.');
+        redirect('/booking/' . $id);
+    }
+
+    $old = (string)$booking['status'];
+    if ($old !== $status) {
+        if ($status === 'CANCELLED') {
+            $result = booking_cancel($id, 'Смена статуса в шахматке', user_label());
+            if (!$result['ok']) {
+                flash('error', $result['error']);
+                redirect('/booking/' . $id);
+            }
+            notify_event('booking_cancelled', $id);
+            one_c_push('booking_cancelled', booking_get($id));
+        } else {
+            db()->prepare('UPDATE bookings SET status = ?, updated_at = NOW() WHERE id = ?')
+                ->execute([$status, $id]);
+            audit_write([
+                'scope' => 'booking',
+                'action' => 'status',
+                'entity_id' => $id,
+                'field' => 'status',
+                'old_value' => $old,
+                'new_value' => $status,
+            ]);
+            one_c_push('booking_updated', booking_get($id));
+        }
+        flash('success', 'Статус брони обновлён.');
+    }
+
+    $back = (string)post('back');
+    if ($back === '' || !str_starts_with($back, '/')) {
+        $back = '/booking/' . $id;
+    }
+    redirect($back);
+}
+
+function action_booking_payment(int $id): void
+{
+    $amount = post_float('amount');
+    $method = post('method', 'CASH');
+    $methods = $GLOBALS['APP_CONFIG']['payment_methods'];
+    if (!isset($methods[$method])) {
+        $method = 'CASH';
+    }
+
+    $booking = booking_get($id);
+    if (!$booking) {
+        flash('error', 'Бронь не найдена.');
+        redirect('/bookings');
+    }
+    if ($amount <= 0) {
+        flash('error', 'Сумма должна быть больше нуля.');
+        redirect('/booking/' . $id);
+    }
+    $remaining = max(0.0, (float)$booking['total'] - booking_paid($id));
+    if ($amount > $remaining + 0.01) {
+        flash('error', 'Сумма больше остатка к оплате (' . money($remaining) . '). Проверьте ввод.');
+        redirect('/booking/' . $id);
+    }
+
+    payment_add($id, $amount, $method, post('comment'), user_label());
+    notify_event('payment_received', $id);
+    one_c_push('payment_received', booking_get($id));
+    flash('success', 'Оплата зафиксирована.');
+    redirect('/booking/' . $id);
+}
+
+function action_booking_pay_link(int $id): void
+{
+    $provider = post('provider');
+    $amount = post_float('amount');
+    $result = payment_create_intent($id, $provider, $amount);
+    if ($result['ok']) {
+        flash('success', 'Платёжная ссылка создана: ' . $result['pay_url']);
+    } else {
+        flash('error', $result['error']);
+    }
+    redirect('/booking/' . $id);
+}
+
+function action_guest_save(): void
+{
+    $id = post_int('id');
+    $guestId = guest_save($id > 0 ? $id : null, [
+        'last_name' => post('last_name'),
+        'first_name' => post('first_name'),
+        'middle_name' => post('middle_name'),
+        'phone' => post('phone'),
+        'email' => post('email'),
+        'country' => post('country'),
+        'note' => post('note'),
+    ]);
+    flash('success', 'Данные гостя сохранены.');
+    redirect('/guest/' . $guestId);
+}
+
+/**
+ * Свойства объекта размещения: вместимость, доп. место, площадь.
+ */
+function action_object_save(): void
+{
+    $id = post_int('id');
+    $name = mb_substr(post('name'), 0, 120);
+    if ($name === '') {
+        flash('error', 'Укажите название объекта.');
+        redirect('/rooms');
+    }
+    if ($id > 0) {
+        $object = object_get($id);
+        if ($object === null) {
+            flash('error', 'Объект не найден.');
+            redirect('/rooms');
+        }
+        $oldLocation = (int)($object['location_id'] ?? 0);
+        if ($oldLocation > 0 && !can_touch_location($oldLocation)) {
+            flash('error', 'Нет доступа к этому объекту.');
+            redirect('/rooms');
+        }
+    }
+    $newLocation = post_int('location_id');
+    if ($newLocation > 0 && !can_touch_location($newLocation)) {
+        flash('error', 'Нет доступа к выбранной локации.');
+        redirect('/rooms');
+    }
+    $saved = object_save($id, [
+        'name' => $name,
+        'address' => post('address'),
+        'capacity_places' => post_int('capacity_places', 2),
+        'extra_place' => post('extra_place') === '1',
+        'area_m2' => post_float('area_m2'),
+        'location_id' => post_int('location_id'),
+        'active' => post('active') === '1',
+    ]);
+    audit_write([
+        'scope' => 'object',
+        'action' => $id > 0 ? 'update' : 'create',
+        'entity_id' => $saved,
+        'new_value' => $name,
+    ]);
+    flash('success', 'Объект сохранён.');
+    redirect('/rooms');
+}
+
+function action_room_type_save(): void
+{
+    $id = post_int('id');
+    $name = mb_substr(post('name'), 0, 120);
+    if ($name === '') {
+        flash('error', 'Укажите название категории.');
+        redirect('/rooms');
+    }
+
+    $objectId = post_int('object_id', 1);
+    $guardObject = object_get($objectId);
+    if ($guardObject === null) {
+        flash('error', 'Объект не найден.');
+        redirect('/rooms');
+    }
+    if ((int)($guardObject['location_id'] ?? 0) > 0 && !can_touch_location((int)$guardObject['location_id'])) {
+        flash('error', 'Нет доступа к категориям этой локации.');
+        redirect('/rooms');
+    }
+    if ($id > 0) {
+        $old = db()->prepare('SELECT t.object_id, o.location_id FROM room_types t
+            LEFT JOIN objects o ON o.id = t.object_id WHERE t.id = ?');
+        $old->execute([$id]);
+        $oldRow = $old->fetch();
+        if ($oldRow && (int)($oldRow['location_id'] ?? 0) > 0 && !can_touch_location((int)$oldRow['location_id'])) {
+            flash('error', 'Нет доступа к этой категории.');
+            redirect('/rooms');
+        }
+    }
+
+    $params = [
+        $objectId,
+        $name,
+        mb_substr(post('code'), 0, 32),
+        max(1, min(20, post_int('capacity_adults', 2))),
+        max(0, min(10, post_int('capacity_children', 0))),
+        max(0, post_float('base_price')),
+        max(0, min(200, post_float('weekend_pct'))),
+        max(1, min(30, post_int('min_stay', 1))),
+        post('prepay_required') === '1' ? 1 : 0,
+        in_array(post('prepay_type'), ['PERCENT', 'FIXED'], true) ? post('prepay_type') : 'PERCENT',
+        max(0, post_float('prepay_value')),
+        mb_substr(post('amenities'), 0, 255),
+        mb_substr(post('description'), 0, 2000),
+        post_int('sort', 100),
+        post('active') === '1' ? 1 : 0,
+    ];
+
+    if ($id > 0) {
+        $params[] = $id;
+        db()->prepare('UPDATE room_types SET object_id=?, name=?, code=?, capacity_adults=?, capacity_children=?,
+            base_price=?, weekend_pct=?, min_stay=?, prepay_required=?, prepay_type=?, prepay_value=?,
+            amenities=?, description=?, sort=?, active=? WHERE id=?')
+            ->execute($params);
+    } else {
+        db()->prepare('INSERT INTO room_types (object_id, name, code, capacity_adults, capacity_children,
+            base_price, weekend_pct, min_stay, prepay_required, prepay_type, prepay_value,
+            amenities, description, sort, active)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute($params);
+        $id = (int)db()->lastInsertId();
+    }
+    // Набор доступных услуг категории.
+    type_services_set($id, array_map('intval', (array)($_POST['services'] ?? [])));
+    flash('success', 'Категория сохранена.');
+    redirect('/rooms');
+}
+
+function action_room_save(): void
+{
+    $id = post_int('id');
+    $typeId = post_int('room_type_id');
+    $name = mb_substr(post('name'), 0, 60);
+    if ($typeId <= 0 || $name === '') {
+        flash('error', 'Выберите категорию и укажите название номера.');
+        redirect('/rooms');
+    }
+    $status = in_array(post('status'), ['ACTIVE', 'MAINTENANCE', 'OUT'], true) ? post('status') : 'ACTIVE';
+    $floor = mb_substr(post('floor'), 0, 20);
+    $hourlyEnabled = post('hourly_enabled') === '1' ? 1 : 0;
+    $hourlyFrom = valid_time(post('hourly_from')) ?? '08:00';
+    $hourlyTo = valid_time(post('hourly_to')) ?? '22:00';
+    if (time_to_min($hourlyTo) <= time_to_min($hourlyFrom)) {
+        $hourlyTo = min_to_time(min(23 * 60 + 59, time_to_min($hourlyFrom) + 60));
+    }
+    $hourlyBlock = max(1, min(12, post_int('hourly_block_hours', 2)));
+    $hourlyStep = max(15, min(120, post_int('hourly_step_min', 30)));
+    $hourlyPrice = max(0, post_float('hourly_price'));
+    $hourlyNext = max(0, post_float('hourly_price_next'));
+    $directionId = post_int('direction_id', 0) > 0 ? post_int('direction_id') : null;
+    $fullDayOnly = post('full_day_only') === '1' ? 1 : 0;
+    $bufferMin = post('buffer_min') !== '' ? max(0, min(600, post_int('buffer_min'))) : null;
+    $minStayMin = post('min_stay_min') !== '' ? max(0, min(1440, post_int('min_stay_min'))) : null;
+    $prepayType = in_array(post('prepay_type'), ['PERCENT', 'FIXED'], true) ? post('prepay_type') : null;
+    $prepayValue = post('prepay_value') !== '' ? max(0, post_float('prepay_value')) : null;
+
+    if ($id > 0) {
+        $cur = db()->prepare('SELECT direction_id FROM rooms WHERE id = ?');
+        $cur->execute([$id]);
+        $curDir = (int)$cur->fetchColumn();
+        if (!can_touch_room_direction($curDir) || !can_touch_room_direction((int)$directionId)) {
+            flash('error', 'Нет доступа к номерному фонду этого направления.');
+            redirect('/rooms');
+        }
+    } elseif ($directionId === null || !can_touch_room_direction($directionId)) {
+        flash('error', 'Номер можно создать только в направлении своего юрлица.');
+        redirect('/rooms');
+    }
+
+    if ($id > 0) {
+        db()->prepare('UPDATE rooms SET room_type_id=?, name=?, floor=?, status=?,
+            hourly_enabled=?, hourly_from=?, hourly_to=?, hourly_block_hours=?, hourly_step_min=?,
+            hourly_price=?, hourly_price_next=?, direction_id=?, full_day_only=?,
+            buffer_min=?, min_stay_min=?, prepay_type=?, prepay_value=? WHERE id=?')
+            ->execute([$typeId, $name, $floor, $status, $hourlyEnabled, $hourlyFrom, $hourlyTo,
+                $hourlyBlock, $hourlyStep, $hourlyPrice, $hourlyNext, $directionId, $fullDayOnly,
+                $bufferMin, $minStayMin, $prepayType, $prepayValue, $id]);
+    } else {
+        db()->prepare('INSERT INTO rooms (room_type_id, name, floor, status, sort,
+            hourly_enabled, hourly_from, hourly_to, hourly_block_hours, hourly_step_min,
+            hourly_price, hourly_price_next, direction_id, full_day_only, buffer_min,
+            min_stay_min, prepay_type, prepay_value) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$typeId, $name, $floor, $status, post_int('sort', 100),
+                $hourlyEnabled, $hourlyFrom, $hourlyTo, $hourlyBlock, $hourlyStep, $hourlyPrice, $hourlyNext,
+                $directionId, $fullDayOnly, $bufferMin, $minStayMin, $prepayType, $prepayValue]);
+    }
+    flash('success', 'Номер сохранён.');
+    redirect('/rooms');
+}
+
+function action_room_delete(): void
+{
+    $id = post_int('id');
+    $dirStmt = db()->prepare('SELECT direction_id FROM rooms WHERE id = ?');
+    $dirStmt->execute([$id]);
+    if (!can_touch_room_direction((int)$dirStmt->fetchColumn())) {
+        flash('error', 'Нет доступа к номерному фонду этого направления.');
+        redirect('/rooms');
+    }
+    $used = (int)db()->query('SELECT COUNT(*) FROM bookings WHERE room_id = ' . $id)->fetchColumn();
+    if ($used > 0) {
+        flash('error', 'Номер нельзя удалить: по нему есть брони. Переведите его в статус «В ремонте».');
+        redirect('/rooms');
+    }
+    db()->prepare('DELETE FROM rooms WHERE id = ?')->execute([$id]);
+    flash('success', 'Номер удалён.');
+    redirect('/rooms');
+}
+
+/**
+ * Правило почасовой доступности: дни недели, «только эти даты», «кроме этих дат».
+ */
+function action_hourly_rule_save(): void
+{
+    $roomId = post_int('room_id') ?: null;
+    $typeId = post_int('room_type_id') ?: null;
+    if ($roomId !== null) {
+        $d = db()->prepare('SELECT direction_id FROM rooms WHERE id = ?');
+        $d->execute([$roomId]);
+        if (!can_touch_room_direction((int)$d->fetchColumn())) {
+            flash('error', 'Нет доступа к номерному фонду этого направления.');
+            redirect('/rooms');
+        }
+    }
+    $mode = post('mode');
+    if (!in_array($mode, ['WEEKDAYS', 'DATES_ONLY', 'DATES_EXCEPT'], true)) {
+        flash('error', 'Некорректный тип правила.');
+        redirect('/rooms');
+    }
+    if (!$roomId && !$typeId) {
+        flash('error', 'Выберите номер или категорию для правила.');
+        redirect('/rooms');
+    }
+
+    $weekdays = [];
+    foreach ((array)($_POST['weekdays'] ?? []) as $day) {
+        $d = (int)$day;
+        if ($d >= 1 && $d <= 7) {
+            $weekdays[] = $d;
+        }
+    }
+    $dateFrom = valid_date(post('date_from'));
+    $dateTo = valid_date(post('date_to'));
+
+    if ($mode === 'WEEKDAYS' && !$weekdays) {
+        flash('error', 'Отметьте хотя бы один день недели.');
+        redirect('/rooms');
+    }
+    if ($mode !== 'WEEKDAYS' && (!$dateFrom || !$dateTo || $dateTo < $dateFrom)) {
+        flash('error', 'Для правила по датам укажите корректный период.');
+        redirect('/rooms');
+    }
+
+    db()->prepare('INSERT INTO hourly_rules (room_id, room_type_id, mode, weekdays, date_from, date_to, active, created_at)
+        VALUES (?,?,?,?,?,?,1,CURRENT_TIMESTAMP)')
+        ->execute([$roomId, $typeId, $mode, implode(',', $weekdays),
+            $mode === 'WEEKDAYS' ? null : $dateFrom,
+            $mode === 'WEEKDAYS' ? null : $dateTo]);
+
+    flash('success', 'Правило почасовки добавлено.');
+    redirect('/rooms');
+}
+
+function action_hourly_rule_delete(): void
+{
+    $id = post_int('id');
+    $d = db()->prepare('SELECT r.direction_id FROM hourly_rules hr
+        LEFT JOIN rooms r ON r.id = hr.room_id WHERE hr.id = ?');
+    $d->execute([$id]);
+    $dirId = $d->fetchColumn();
+    if ($dirId !== false && $dirId !== null && !can_touch_room_direction((int)$dirId)) {
+        flash('error', 'Нет доступа к номерному фонду этого направления.');
+        redirect('/rooms');
+    }
+    db()->prepare('DELETE FROM hourly_rules WHERE id = ?')->execute([$id]);
+    flash('success', 'Правило удалено.');
+    redirect('/rooms');
+}
+
+function action_rate_save(): void
+{
+    $id = post_int('id');
+    $dateFrom = valid_date(post('date_from'));
+    $dateTo = valid_date(post('date_to'));
+    if (!$dateFrom || !$dateTo || $dateTo < $dateFrom) {
+        flash('error', 'Проверьте период тарифа.');
+        redirect('/rates');
+    }
+    $typeId = post_int('room_type_id') ?: null;
+    $price = max(0, post_float('price'));
+    $minStay = max(1, min(30, post_int('min_stay', 1)));
+    $priority = max(0, min(100, post_int('priority', 10)));
+    $name = mb_substr(post('name'), 0, 120);
+
+    if ($id > 0) {
+        db()->prepare('UPDATE rate_periods SET room_type_id=?, name=?, date_from=?, date_to=?, price=?, min_stay=?, priority=? WHERE id=?')
+            ->execute([$typeId, $name, $dateFrom, $dateTo, $price, $minStay, $priority, $id]);
+    } else {
+        db()->prepare('INSERT INTO rate_periods (room_type_id, name, date_from, date_to, price, min_stay, priority) VALUES (?,?,?,?,?,?,?)')
+            ->execute([$typeId, $name, $dateFrom, $dateTo, $price, $minStay, $priority]);
+    }
+    flash('success', 'Тариф сохранён.');
+    redirect('/rates');
+}
+
+function action_rate_delete(): void
+{
+    db()->prepare('DELETE FROM rate_periods WHERE id = ?')->execute([post_int('id')]);
+    flash('success', 'Тариф удалён.');
+    redirect('/rates');
+}
+
+function action_staff_save(): void
+{
+    $id = post_int('id');
+    $roles = $GLOBALS['APP_CONFIG']['roles'];
+    $role = post('role');
+    if (!isset($roles[$role])) {
+        flash('error', 'Некорректная роль.');
+        redirect('/staff');
+    }
+    $name = mb_substr(post('name'), 0, 120);
+    $email = mb_substr(post('email'), 0, 120);
+    $vibeId = post_int('vibe_user_id');
+    $login = mb_substr(post('login'), 0, 64);
+    $password = (string)($_POST['password'] ?? '');
+    $active = post('active') === '1' ? 1 : 0;
+
+    if ($login !== '' && !preg_match('/^[A-Za-z0-9_\.\-]{3,64}$/', $login)) {
+        flash('error', 'Логин: латиница, цифры, точка, дефис, от 3 символов.');
+        redirect('/staff');
+    }
+
+    try {
+        if ($id > 0) {
+            db()->prepare('UPDATE staff SET name=?, email=?, role=?, active=?, vibe_user_id=?, login=? WHERE id=?')
+                ->execute([$name, $email, $role, $active, $vibeId ?: null, $login !== '' ? $login : null, $id]);
+            if ($password !== '') {
+                db()->prepare('UPDATE staff SET pass_hash=? WHERE id=?')
+                    ->execute([password_hash($password, PASSWORD_DEFAULT), $id]);
+            }
+        } else {
+            db()->prepare('INSERT INTO staff (vibe_user_id, login, pass_hash, name, email, role, active) VALUES (?,?,?,?,?,?,?)')
+                ->execute([$vibeId ?: null, $login !== '' ? $login : null,
+                    $password !== '' ? password_hash($password, PASSWORD_DEFAULT) : '',
+                    $name, $email, $role, $active]);
+        }
+        flash('success', 'Сотрудник сохранён.');
+    } catch (PDOException $e) {
+        app_log('staff save failed', ['error' => $e->getMessage()]);
+        flash('error', 'Не удалось сохранить: логин или ID пользователя уже заняты.');
+    }
+    redirect('/staff');
+}
+
+function action_channel_save(): void
+{
+    $id = post_int('id');
+    $code = strtoupper(mb_substr(post('code'), 0, 32));
+    $name = mb_substr(post('name'), 0, 120);
+    $kind = in_array(post('kind'), ['OTA', 'SITE', 'MANUAL'], true) ? post('kind') : 'OTA';
+    $enabled = post('enabled') === '1' ? 1 : 0;
+    $pushUrl = mb_substr(post('push_url'), 0, 255);
+    $notes = mb_substr(post('notes'), 0, 255);
+    $apiKey = post('api_key');
+    $locationId = post_int('location_id') > 0 ? post_int('location_id') : null;
+
+    if ($pushUrl !== '' && !is_public_https_url($pushUrl)) {
+        flash('error', 'Адрес выгрузки должен быть публичным https-адресом.');
+        redirect('/channels');
+    }
+    if ($code === '' || $name === '') {
+        flash('error', 'Укажите код и название канала.');
+        redirect('/channels');
+    }
+
+    try {
+        if ($id > 0) {
+            db()->prepare('UPDATE channels SET code=?, name=?, kind=?, enabled=?, push_url=?, notes=?, location_id=? WHERE id=?')
+                ->execute([$code, $name, $kind, $enabled, $pushUrl, $notes, $locationId, $id]);
+            if ($apiKey !== '') {
+                db()->prepare('UPDATE channels SET api_key_hash=? WHERE id=?')
+                    ->execute([password_hash($apiKey, PASSWORD_DEFAULT), $id]);
+            }
+        } else {
+            db()->prepare('INSERT INTO channels (code, name, kind, enabled, api_key_hash, push_url, notes, location_id) VALUES (?,?,?,?,?,?,?,?)')
+                ->execute([$code, $name, $kind, $enabled,
+                    $apiKey !== '' ? password_hash($apiKey, PASSWORD_DEFAULT) : '', $pushUrl, $notes, $locationId]);
+        }
+        flash('success', 'Канал сохранён.');
+    } catch (PDOException $e) {
+        flash('error', 'Код канала уже используется.');
+    }
+    redirect('/channels');
+}
+
+/**
+ * Выпуск нового ключа канала. Ключ показывается один раз, в базе хранится хеш.
+ */
+function action_channel_key(): void
+{
+    $id = post_int('id');
+    if ($id <= 0) {
+        flash('error', 'Канал не найден.');
+        redirect('/channels');
+    }
+    $key = 'ch_' . bin2hex(random_bytes(16));
+    db()->prepare('UPDATE channels SET api_key_hash = ? WHERE id = ?')
+        ->execute([password_hash($key, PASSWORD_DEFAULT), $id]);
+    flash('success', 'Новый ключ канала (сохраните его, больше не покажем): ' . $key);
+    redirect('/channels');
+}
+
+function action_settings_save(): void
+{
+    if (post('section') === 'payments') {
+        foreach (['yookassa', 'sbp'] as $code) {
+            payment_provider_save($code, [
+                'enabled' => post('enabled_' . $code) === '1',
+                'shop_id' => post('shop_id_' . $code),
+                'secret' => post('secret_' . $code),
+            ]);
+        }
+        flash('success', 'Настройки платежей сохранены.');
+        redirect('/settings');
+    }
+
+    if (post('section') === 'hotel') {
+        setting_set('hotel_titles', (string)json_encode([
+            'name' => mb_substr(post('hotel_name'), 0, 120),
+            'tagline' => mb_substr(post('hotel_tagline'), 0, 160),
+            'phone' => mb_substr(post('hotel_phone'), 0, 40),
+            'email' => mb_substr(post('hotel_email'), 0, 120),
+        ], JSON_UNESCAPED_UNICODE));
+        flash('success', 'Данные объекта сохранены.');
+        redirect('/settings');
+    }
+
+    if (post('section') === 'b24') {
+        setting_set('b24', (string)json_encode([
+            'enabled' => post('b24_enabled') === '1',
+            'webhook' => mb_substr(post('b24_webhook'), 0, 255),
+        ], JSON_UNESCAPED_UNICODE));
+        flash('success', 'Настройки интеграции сохранены.');
+        redirect('/settings');
+    }
+
+    if (post('section') === 'roistat') {
+        $webhook = mb_substr(post('roistat_webhook'), 0, 255);
+        if ($webhook !== '' && !is_public_https_url($webhook)) {
+            flash('error', 'Адрес вебхука Roistat должен быть публичным https-адресом.');
+            redirect('/settings');
+        }
+        setting_set('roistat', (string)json_encode([
+            'enabled' => post('roistat_enabled') === '1',
+            'webhook' => $webhook,
+            'project' => mb_substr(post('roistat_project'), 0, 32),
+        ], JSON_UNESCAPED_UNICODE));
+        flash('success', 'Настройки Roistat сохранены.');
+        redirect('/settings');
+    }
+
+    if (post('section') === 'embed') {
+        $domains = mb_substr(post('embed_domains'), 0, 2000);
+        setting_set('embed', (string)json_encode([
+            'enabled' => post('embed_enabled') === '1',
+            'domains' => $domains,
+        ], JSON_UNESCAPED_UNICODE));
+        if (setting_get('embed_secret', '') === '') {
+            embed_secret();
+        }
+        flash('success', 'Настройки встраивания сохранены.');
+        redirect('/settings');
+    }
+
+    if (post('section') === 'mail') {
+        $prev = mail_config();
+        $password = (string)post('mail_password');
+        if ($password === '') {
+            $password = (string)($prev['password'] ?? '');
+        }
+        $events = [];
+        $templates = [];
+        foreach (array_keys(notify_event_list()) as $ev) {
+            $events[$ev] = [
+                'guest' => post('ev_' . $ev . '_guest') === '1',
+                'admin' => post('ev_' . $ev . '_admin') === '1',
+            ];
+            foreach (['guest', 'admin'] as $aud) {
+                $subject = trim((string)post('tpl_' . $ev . '_' . $aud . '_subject'));
+                $body = trim((string)post('tpl_' . $ev . '_' . $aud . '_body'));
+                if ($subject !== '' || $body !== '') {
+                    $templates[$ev][$aud] = ['subject' => $subject, 'body' => $body];
+                }
+            }
+        }
+        setting_set('mail', (string)json_encode([
+            'enabled'     => post('mail_enabled') === '1',
+            'host'        => mb_substr(trim((string)post('mail_host')), 0, 190),
+            'port'        => max(1, min(65535, post_int('mail_port', 465))),
+            'secure'      => in_array(post('mail_secure'), ['ssl', 'tls', 'none'], true) ? post('mail_secure') : 'ssl',
+            'username'    => mb_substr(trim((string)post('mail_username')), 0, 190),
+            'password'    => $password,
+            'from_email'  => mb_substr(trim((string)post('mail_from_email')), 0, 190),
+            'from_name'   => mb_substr(trim((string)post('mail_from_name')), 0, 120),
+            'admin_email' => mb_substr(trim((string)post('mail_admin_email')), 0, 190),
+            'events'      => $events,
+            'templates'   => $templates,
+        ], JSON_UNESCAPED_UNICODE));
+        flash('success', 'Настройки почты сохранены.');
+        redirect('/settings');
+    }
+
+    if (post('section') === 'one_c') {
+        $url = trim((string)post('one_c_url'));
+        if ($url !== '' && !is_public_https_url($url)) {
+            flash('error', 'Адрес 1С должен быть публичным https-адресом.');
+            redirect('/settings');
+        }
+        setting_set('one_c', (string)json_encode([
+            'enabled' => post('one_c_enabled') === '1',
+            'url'     => $url,
+            'token'   => mb_substr(trim((string)post('one_c_token')), 0, 255),
+            'timeout' => max(3, min(60, post_int('one_c_timeout', 15))),
+        ], JSON_UNESCAPED_UNICODE));
+        flash('success', 'Настройки обмена с 1С сохранены.');
+        redirect('/settings');
+    }
+
+    redirect('/settings');
+}
+
+function action_mail_test(): void
+{
+    $cfg = mail_config();
+    $to = trim((string)post('to'));
+    if ($to === '') {
+        $to = (string)($cfg['admin_email'] ?? '');
+    }
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+        flash('error', 'Укажите корректный адрес для проверки.');
+        redirect('/settings');
+    }
+    $hotel = (string)($GLOBALS['APP_CONFIG']['info']['hotel_name'] ?? 'Отель');
+    $res = mail_send($cfg, $to, 'Проверка почты — ' . $hotel,
+        "Это тестовое письмо из системы бронирования.\n\nЕсли вы его получили — SMTP настроен верно.\n\n" . date('d.m.Y H:i'));
+    if ($res['ok']) {
+        flash('success', 'Тестовое письмо отправлено на ' . $to . '. Проверьте ящик и папку «Спам».');
+    } else {
+        flash('error', 'Письмо не ушло: ' . $res['error']);
+    }
+    redirect('/settings');
+}
+
+function action_one_c_test(): void
+{
+    $cfg = one_c_config();
+    if (empty($cfg['enabled']) || (string)$cfg['url'] === '') {
+        flash('error', 'Сначала включите обмен и укажите адрес 1С.');
+        redirect('/settings');
+    }
+    $payload = (string)json_encode([
+        'event'   => 'test',
+        'message' => 'Проверка связи из системы бронирования',
+        'sent_at' => date('c'),
+    ], JSON_UNESCAPED_UNICODE);
+    $headers = ['Content-Type: application/json'];
+    if ((string)$cfg['token'] !== '') {
+        $headers[] = 'X-Api-Key: ' . $cfg['token'];
+        $headers[] = 'Authorization: Bearer ' . $cfg['token'];
+    }
+    $res = http_request('POST', (string)$cfg['url'], $headers, $payload, (int)$cfg['timeout']);
+    if ($res['status'] >= 200 && $res['status'] < 300) {
+        flash('success', '1С ответила кодом ' . $res['status'] . ' — связь есть.');
+    } else {
+        flash('error', '1С не ответила: ' . ($res['error'] !== '' ? $res['error'] : 'HTTP ' . $res['status']));
+    }
+    redirect('/settings');
+}
+
+/**
+ * Выпуск ключей API бронирования. Ключи показываются один раз, в базе — хеши.
+ */
+function action_api_keys(): void
+{
+    $key = bin2hex(random_bytes(16));
+    $secret = bin2hex(random_bytes(12));
+    setting_set('api_key_hash', password_hash($key, PASSWORD_DEFAULT));
+    setting_set('api_secret_hash', password_hash($secret, PASSWORD_DEFAULT));
+    setting_set('api_key_issued_at', date('c'));
+    flash('success', 'Ключ API: ' . $key . ' · секретный ключ: ' . $secret
+        . ' — сохраните, повторно они не показываются.');
+    redirect('/settings');
+}

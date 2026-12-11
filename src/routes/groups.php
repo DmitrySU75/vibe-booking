@@ -1,0 +1,225 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Групповые заявки: список, создание, карточка, изменение состава, отмена.
+ */
+
+function page_groups(): void
+{
+    $status = q('status');
+    $groups = groups_search(['status' => $status], 100);
+    view('groups', [
+        'title'  => 'Групповые заявки',
+        'active' => 'bookings',
+        'groups' => $groups,
+        'status' => $status,
+    ]);
+}
+
+function page_group_new(): void
+{
+    $kind = q('kind') === 'hour' ? 'HOUR' : 'NIGHT';
+    $dateIn = valid_date(q('in')) ?? date('Y-m-d');
+    $dateOut = valid_date(q('out')) ?? date('Y-m-d', strtotime($dateIn . ' +2 days'));
+    if ($dateOut <= $dateIn) {
+        $dateOut = date('Y-m-d', strtotime($dateIn . ' +1 day'));
+    }
+    $locationId = q_int('location');
+    $directionId = q_int('direction');
+
+    $rooms = rooms_all(true, $locationId ?: null, $directionId ?: null);
+    foreach ($rooms as &$room) {
+        $room['price'] = $kind === 'HOUR'
+            ? hourly_price($room, '12:00', '14:00')
+            : stay_total((int)$room['room_type_id'], $dateIn, $dateOut);
+        $room['free'] = $kind === 'HOUR'
+            ? !hourly_conflicts((int)$room['id'], $dateIn, '12:00', '14:00')
+            : room_is_free((int)$room['id'], $dateIn, $dateOut);
+    }
+    unset($room);
+
+    view('group_new', [
+        'title'       => 'Новая групповая заявка',
+        'active'      => 'bookings',
+        'kind'        => $kind,
+        'dateIn'      => $dateIn,
+        'dateOut'     => $dateOut,
+        'rooms'       => $rooms,
+        'locations'   => locations_all(),
+        'directions'  => directions_all($locationId ?: null),
+        'locationId'  => $locationId,
+        'directionId' => $directionId,
+    ]);
+}
+
+function action_group_create(): void
+{
+    $kind = post('kind') === 'HOUR' ? 'HOUR' : 'NIGHT';
+    $dateIn = valid_date(post('date_in'));
+    $dateOut = valid_date(post('date_out'));
+    $timeFrom = valid_time(post('time_from')) ?? '';
+    $timeTo = valid_time(post('time_to')) ?? '';
+    $roomIds = array_values(array_filter(array_map('intval', (array)($_POST['room_ids'] ?? []))));
+
+    if (!$dateIn || !$roomIds) {
+        flash('error', 'Выберите даты и хотя бы один актив.');
+        redirect('/groups/new');
+    }
+    if ($kind === 'NIGHT' && (!$dateOut || $dateOut <= $dateIn)) {
+        flash('error', 'Дата выезда должна быть позже заезда.');
+        redirect('/groups/new?in=' . urlencode($dateIn));
+    }
+
+    $guestId = null;
+    $lastName = trim(post('last_name'));
+    $phone = trim(post('phone'));
+    if ($lastName !== '' || $phone !== '') {
+        $guestId = group_find_or_create_guest([
+            'last_name'  => $lastName !== '' ? $lastName : 'Гость',
+            'first_name' => trim(post('first_name')),
+            'phone'      => $phone,
+            'email'      => trim(post('email')),
+        ]);
+    }
+
+    $items = [];
+    foreach ($roomIds as $roomId) {
+        $items[] = [
+            'room_id'   => $roomId,
+            'kind'      => $kind,
+            'date_in'   => $dateIn,
+            'date_out'  => $dateOut,
+            'time_from' => $timeFrom,
+            'time_to'   => $timeTo,
+        ];
+    }
+
+    $res = group_create([
+        'items'        => $items,
+        'guest_id'     => $guestId,
+        'adults'       => max(1, post_int('adults', 1)),
+        'children'     => max(0, post_int('children')),
+        'discount_pct' => max(0, min(90, post_float('discount_pct'))),
+        'status'       => post('status') === 'PENDING' ? 'PENDING' : 'CONFIRMED',
+        'source'       => 'MANUAL',
+        'comment'      => post('comment'),
+        'created_by'   => user_label(),
+    ]);
+    if (!$res['ok']) {
+        flash('error', (string)$res['error']);
+        redirect('/groups/new?in=' . urlencode($dateIn) . '&out=' . urlencode((string)$dateOut));
+    }
+    flash('ok', 'Групповая заявка ' . $res['code'] . ' создана на ' . count($roomIds) . ' поз.');
+    redirect('/groups/' . (int)$res['id']);
+}
+
+function group_find_or_create_guest(array $data): int
+{
+    $phone = trim((string)($data['phone'] ?? ''));
+    if ($phone !== '') {
+        // Точное совпадение по телефону: поиск идёт параметром, без склейки SQL.
+        $stmt = db()->prepare("SELECT id FROM guests WHERE phone <> '' AND phone = ? LIMIT 1");
+        $stmt->execute([$phone]);
+        $id = $stmt->fetchColumn();
+        if ($id !== false) {
+            return (int)$id;
+        }
+    }
+    return guest_save(null, $data);
+}
+
+function page_group(int $groupId): void
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        http_response_code(404);
+        view('notfound', [], 'plain');
+        return;
+    }
+    view('group', [
+        'title'  => 'Заявка ' . $group['code'],
+        'active' => 'bookings',
+        'group'  => $group,
+        'items'  => group_items($groupId),
+        'rooms'  => rooms_all(true),
+        'guest'  => !empty($group['guest_id']) ? guest_get((int)$group['guest_id']) : null,
+    ]);
+}
+
+function action_group_cancel(int $groupId): void
+{
+    $res = group_cancel($groupId, post('reason') !== '' ? post('reason') : 'Отменена оператором', user_label());
+    flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Заявка отменена.' : (string)$res['error']);
+    redirect('/groups/' . $groupId);
+}
+
+function action_group_item_add(int $groupId): void
+{
+    $res = group_add_item($groupId, [
+        'room_id'   => post_int('room_id'),
+        'kind'      => post('kind') === 'HOUR' ? 'HOUR' : 'NIGHT',
+        'date_in'   => post('date_in'),
+        'date_out'  => post('date_out'),
+        'time_from' => post('time_from'),
+        'time_to'   => post('time_to'),
+    ], user_label());
+    flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Позиция добавлена.' : (string)$res['error']);
+    redirect('/groups/' . $groupId);
+}
+
+function action_group_item_remove(int $groupId): void
+{
+    $res = group_remove_item($groupId, post_int('booking_id'), user_label());
+    flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Позиция снята.' : (string)$res['error']);
+    redirect('/groups/' . $groupId);
+}
+
+/**
+ * Пакетная проверка доступности для корзины: какие активы свободны на период.
+ */
+function api_group_availability(): void
+{
+    $kind = q('kind') === 'hour' ? 'HOUR' : 'NIGHT';
+    $dateIn = valid_date(q('from'));
+    $dateOut = valid_date(q('to'));
+    $timeFrom = valid_time(q('time_from')) ?? '12:00';
+    $timeTo = valid_time(q('time_to')) ?? '14:00';
+
+    if (!$dateIn || ($kind === 'NIGHT' && (!$dateOut || $dateOut <= $dateIn))) {
+        json_out(['ok' => false, 'error' => 'bad_dates'], 422);
+    }
+    $roomIds = array_values(array_filter(array_map('intval', explode(',', q('rooms')))));
+    if (!$roomIds) {
+        $roomIds = array_map(static fn(array $r): int => (int)$r['id'], rooms_all(true));
+    }
+
+    $items = [];
+    foreach ($roomIds as $roomId) {
+        $items[] = [
+            'room_id'   => $roomId,
+            'kind'      => $kind,
+            'date_in'   => $dateIn,
+            'date_out'  => $dateOut,
+            'time_from' => $timeFrom,
+            'time_to'   => $timeTo,
+        ];
+    }
+    $check = group_check_items($items);
+
+    $out = [];
+    foreach ($check['items'] as $item) {
+        $out[] = [
+            'room_id'   => (int)$item['room_id'],
+            'available' => (bool)$item['available'],
+            'price'     => (float)$item['price'],
+            'reason'    => (string)$item['reason'],
+        ];
+    }
+    json_out([
+        'ok'     => $check['ok'],
+        'items'  => $out,
+        'total'  => (float)$check['total'],
+        'errors' => array_values(array_unique($check['errors'])),
+    ]);
+}

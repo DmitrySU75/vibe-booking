@@ -1,0 +1,68 @@
+<section class="hero">
+    <div class="hero-text">
+        <h1><?= e($hotel['name']) ?></h1>
+        <p><?= e($hotel['tagline']) ?></p>
+    </div>
+</section>
+
+<section class="search-panel">
+    <form method="get" action="/book" class="search-form">
+        <label>Заезд<input type="date" name="in" value="<?= e($dateIn) ?>" required></label>
+        <label>Выезд<input type="date" name="out" value="<?= e($dateOut) ?>" required></label>
+        <label>Гостей
+            <select name="guests">
+                <?php for ($i = 1; $i <= 8; $i++): ?>
+                    <option value="<?= $i ?>" <?= $guests === $i ? 'selected' : '' ?>><?= $i ?></option>
+                <?php endfor; ?>
+            </select>
+        </label>
+        <button class="btn" type="submit">Найти номер</button>
+    </form>
+</section>
+
+<?php if ($searched): ?>
+<section class="results">
+    <h2>Свободно на <?= e(dd($dateIn)) ?> → <?= e(dd($dateOut)) ?></h2>
+    <?php if (!$types): ?>
+        <p class="empty">На эти даты свободных номеров нет. Попробуйте другие даты или позвоните нам.</p>
+    <?php else: ?>
+        <div class="cards">
+        <?php foreach ($types as $t): ?>
+            <article class="room-card">
+                <div class="room-card-body">
+                    <h3><?= e($t['name']) ?></h3>
+                    <p class="muted small"><?= e($t['amenities']) ?></p>
+                    <p><?= e(mb_substr($t['description'], 0, 140)) ?></p>
+                    <p class="muted small">Свободно номеров: <?= (int)$t['free_rooms'] ?> · до <?= (int)$t['capacity'] ?> гостей</p>
+                    <div class="room-card-foot">
+                        <div>
+                            <b><?= e(money((float)$t['price_total'])) ?></b>
+                            <span class="muted"> за <?= nights_between($dateIn, $dateOut) ?> ноч.</span>
+                        </div>
+                        <form method="post" action="/book">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="roistat_visit" class="roistat-visit" value="">
+                            <input type="hidden" name="room_type_id" value="<?= (int)$t['room_type_id'] ?>">
+                            <input type="hidden" name="date_in" value="<?= e($dateIn) ?>">
+                            <input type="hidden" name="date_out" value="<?= e($dateOut) ?>">
+                            <input type="hidden" name="adults" value="<?= (int)$guests ?>">
+                            <div class="guest-fields">
+                                <input name="name" placeholder="Имя и фамилия" required maxlength="160">
+                                <input name="phone" placeholder="Телефон" required maxlength="32">
+                                <input type="email" name="email" placeholder="E-mail" required maxlength="120" autocomplete="email">
+                            </div>
+                            <button class="btn" type="submit">Забронировать</button>
+                        </form>
+                    </div>
+                </div>
+            </article>
+        <?php endforeach; ?>
+        </div>
+    <?php endif; ?>
+</section>
+<?php else: ?>
+<section class="intro">
+    <h2>Выберите даты — покажем свободные номера и цены</h2>
+    <p>Бронирование напрямую: без комиссии посредников, подтверждение от службы приёма.</p>
+</section>
+<?php endif; ?>

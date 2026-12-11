@@ -1,0 +1,1345 @@
+<?php
+declare(strict_types=1);
+
+/* ---------- Справочники ---------- */
+
+function objects_all(bool $onlyActive = false): array
+{
+    $sql = 'SELECT o.*, l.name AS location_name, c.name AS company_name
+        FROM objects o
+        LEFT JOIN locations l ON l.id = o.location_id
+        LEFT JOIN companies c ON c.id = l.company_id'
+        . ($onlyActive ? ' WHERE o.active = 1' : '') . ' ORDER BY o.id';
+    return db()->query($sql)->fetchAll();
+}
+
+/**
+ * Настройки объекта размещения для номера: время заезда/выезда по умолчанию,
+ * валюта, режим оплаты, турналог. Источник — effective-настройка object_profile.
+ */
+function object_profile_for_room(int $roomId): array
+{
+    $stmt = db()->prepare('SELECT t.object_id, o.location_id, r.direction_id
+        FROM rooms r
+        JOIN room_types t ON t.id = r.room_type_id
+        LEFT JOIN objects o ON o.id = t.object_id
+        WHERE r.id = ?');
+    $stmt->execute([$roomId]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return [];
+    }
+
+    $locationId = (int)($row['location_id'] ?? 0) ?: null;
+    $directionId = (int)($row['direction_id'] ?? 0) ?: null;
+    $eff = setting_eff('object_profile', $locationId, $directionId);
+    $data = json_decode((string)($eff['value'] ?? '{}'), true);
+    return is_array($data) ? $data : [];
+}
+
+function object_get(int $id): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM objects WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+/**
+ * Сохранение объекта: название, адрес, вместимость, доп. место, площадь.
+ */
+function object_save(int $id, array $d): int
+{
+    $params = [
+        mb_substr((string)($d['name'] ?? ''), 0, 120),
+        mb_substr((string)($d['address'] ?? ''), 0, 255),
+        max(0, min(100, (int)($d['capacity_places'] ?? 0))),
+        !empty($d['extra_place']) ? 1 : 0,
+        max(0, (float)($d['area_m2'] ?? 0)),
+        (int)($d['location_id'] ?? 0) > 0 ? (int)$d['location_id'] : null,
+        !empty($d['active']) ? 1 : 0,
+    ];
+    if ($id > 0) {
+        $params[] = $id;
+        db()->prepare('UPDATE objects SET name=?, address=?, capacity_places=?, extra_place=?, area_m2=?, location_id=?, active=? WHERE id=?')
+            ->execute($params);
+        return $id;
+    }
+    db()->prepare('INSERT INTO objects (name, address, capacity_places, extra_place, area_m2, location_id, active)
+        VALUES (?,?,?,?,?,?,?)')->execute($params);
+    return (int)db()->lastInsertId();
+}
+
+/**
+ * Бронь, у которой дата выезда уже прошла, не может оставаться «Заселен»
+ * или «Подтверждён» — закрываем её выездом.
+ */
+function booking_autoclose(): int
+{
+    $stmt = db()->prepare("UPDATE bookings SET status = 'CHECKOUT'
+        WHERE status IN ('CHECKIN', 'CONFIRMED') AND date_out < ?");
+    $stmt->execute([date('Y-m-d')]);
+    return $stmt->rowCount();
+}
+
+function room_types_all(bool $onlyActive = false): array
+{
+    $sql = 'SELECT t.*, o.name AS object_name FROM room_types t JOIN objects o ON o.id = t.object_id'
+        . ($onlyActive ? ' WHERE t.active = 1' : '') . ' ORDER BY t.sort, t.id';
+    return db()->query($sql)->fetchAll();
+}
+
+function room_type_get(int $id): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM room_types WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function rooms_all(bool $onlyActive = false, ?int $locationId = null, ?int $directionId = null): array
+{
+    $where = [];
+    $args = [];
+    if ($onlyActive) {
+        $where[] = "r.status = 'ACTIVE' AND t.active = 1";
+    }
+    if ($directionId !== null) {
+        $where[] = 'r.direction_id = ?';
+        $args[] = $directionId;
+    }
+    if ($locationId !== null) {
+        $where[] = 'd.location_id = ?';
+        $args[] = $locationId;
+    }
+    $sql = 'SELECT r.*, t.name AS type_name, t.capacity_adults, t.capacity_children, t.base_price,
+                   d.name AS direction_name, d.kind AS direction_kind, l.name AS location_name
+            FROM rooms r
+            JOIN room_types t ON t.id = r.room_type_id
+            LEFT JOIN directions d ON d.id = r.direction_id
+            LEFT JOIN locations l ON l.id = d.location_id'
+        . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
+        . ' ORDER BY t.sort, r.sort, r.id';
+    $stmt = db()->prepare($sql);
+    $stmt->execute($args);
+    return $stmt->fetchAll();
+}
+
+function locations_all(bool $onlyActive = true): array
+{
+    $sql = 'SELECT * FROM locations' . ($onlyActive ? ' WHERE active = 1' : '') . ' ORDER BY sort, id';
+    return db()->query($sql)->fetchAll();
+}
+
+function directions_all(?int $locationId = null, bool $onlyActive = true): array
+{
+    $where = [];
+    $args = [];
+    if ($onlyActive) {
+        $where[] = 'd.active = 1';
+    }
+    if ($locationId !== null) {
+        $where[] = 'd.location_id = ?';
+        $args[] = $locationId;
+    }
+    $sql = 'SELECT d.*, l.name AS location_name
+            FROM directions d JOIN locations l ON l.id = d.location_id'
+        . ($where ? ' WHERE ' . implode(' AND ', $where) : '')
+        . ' ORDER BY l.sort, d.sort, d.id';
+    $stmt = db()->prepare($sql);
+    $stmt->execute($args);
+    return $stmt->fetchAll();
+}
+
+function direction_get(int $id): ?array
+{
+    $stmt = db()->prepare('SELECT d.*, l.name AS location_name
+        FROM directions d JOIN locations l ON l.id = d.location_id WHERE d.id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function direction_seasons(int $directionId): array
+{
+    $stmt = db()->prepare('SELECT * FROM direction_seasons WHERE direction_id = ? ORDER BY priority, date_from');
+    $stmt->execute([$directionId]);
+    return $stmt->fetchAll();
+}
+
+function attributes_all(): array
+{
+    return db()->query('SELECT * FROM attributes ORDER BY sort, id')->fetchAll();
+}
+
+function room_attributes(int $roomId): array
+{
+    $stmt = db()->prepare('SELECT a.id, a.name, a.code, a.value_type, a.options, av.value
+        FROM attributes a
+        LEFT JOIN attribute_values av ON av.attribute_id = a.id AND av.entity = ? AND av.entity_id = ?
+        ORDER BY a.sort, a.id');
+    $stmt->execute(['room', $roomId]);
+    return $stmt->fetchAll();
+}
+
+function channels_all(?int $locationId = null): array
+{
+    $sql = 'SELECT c.*, l.name AS location_name, co.name AS company_name
+        FROM channels c
+        LEFT JOIN locations l ON l.id = c.location_id
+        LEFT JOIN companies co ON co.id = l.company_id';
+    if ($locationId !== null) {
+        $sql .= ' WHERE c.location_id = ' . (int)$locationId;
+    }
+    return db()->query($sql . ' ORDER BY c.kind, c.name')->fetchAll();
+}
+
+function channel_by_code(string $code): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM channels WHERE code = ?');
+    $stmt->execute([$code]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+/* ---------- Цены ---------- */
+
+function date_range(string $from, string $to): array
+{
+    $out = [];
+    $cur = new DateTimeImmutable($from);
+    $end = new DateTimeImmutable($to);
+    while ($cur < $end) {
+        $out[] = $cur->format('Y-m-d');
+        $cur = $cur->modify('+1 day');
+    }
+    return $out;
+}
+
+/**
+ * Цены на ночи проживания. Приоритет: сезонный тариф категории → общий сезонный
+ * тариф → базовая цена (+ наценка выходного дня на пятницу/субботу).
+ */
+function rates_for_stay(int $roomTypeId, string $dateIn, string $dateOut): array
+{
+    $type = room_type_get($roomTypeId);
+    if (!$type) {
+        return [];
+    }
+
+    $stmt = db()->prepare('SELECT * FROM rate_periods
+        WHERE (room_type_id = ? OR room_type_id IS NULL)
+          AND date_from <= ? AND date_to >= ?
+        ORDER BY priority DESC, (room_type_id IS NULL) ASC, id DESC');
+    $stmt->execute([$roomTypeId, $dateOut, $dateIn]);
+    $periods = $stmt->fetchAll();
+
+    $base = (float)$type['base_price'];
+    $weekendPct = (float)$type['weekend_pct'];
+    $result = [];
+
+    foreach (date_range($dateIn, $dateOut) as $day) {
+        $price = null;
+        foreach ($periods as $p) {
+            if ($day >= $p['date_from'] && $day <= $p['date_to']) {
+                $price = (float)$p['price'];
+                break;
+            }
+        }
+        if ($price === null) {
+            $price = $base;
+            $dow = (int)(new DateTimeImmutable($day))->format('N');
+            if ($dow >= 5 && $weekendPct > 0) {
+                $price = round($price * (1 + $weekendPct / 100), 2);
+            }
+        }
+        $result[$day] = $price;
+    }
+
+    return $result;
+}
+
+function stay_total(int $roomTypeId, string $dateIn, string $dateOut): float
+{
+    return array_sum(rates_for_stay($roomTypeId, $dateIn, $dateOut));
+}
+
+/* ---------- Почасовое бронирование ---------- */
+
+function valid_time(?string $value): ?string
+{
+    if (!is_string($value) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $value)) {
+        return null;
+    }
+    return $value;
+}
+
+function time_to_min(string $value): int
+{
+    $parts = explode(':', $value);
+    return ((int)($parts[0] ?? 0)) * 60 + ((int)($parts[1] ?? 0));
+}
+
+function min_to_time(int $minutes): string
+{
+    $minutes = max(0, min(24 * 60 - 1, $minutes));
+    return sprintf('%02d:%02d', intdiv($minutes, 60), $minutes % 60);
+}
+
+function room_get(int $roomId): ?array
+{
+    $stmt = db()->prepare('SELECT r.*, t.name AS type_name, t.capacity_adults,
+            t.capacity_children, t.base_price, t.active AS type_active
+        FROM rooms r JOIN room_types t ON t.id = r.room_type_id WHERE r.id = ?');
+    $stmt->execute([$roomId]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+/**
+ * Правила почасовой доступности: дни недели, «только эти даты», «кроме этих дат».
+ * Правила уровня номера и уровня категории складываются (должны выполняться все).
+ */
+function hourly_rules_for(int $roomId, int $roomTypeId): array
+{
+    $stmt = db()->prepare('SELECT * FROM hourly_rules
+        WHERE active = 1 AND (room_id = ? OR (room_id IS NULL AND room_type_id = ?))
+        ORDER BY id');
+    $stmt->execute([$roomId, $roomTypeId]);
+    return $stmt->fetchAll();
+}
+
+function hourly_allowed_on(array $room, string $date): bool
+{
+    $dow = (int)(new DateTimeImmutable($date))->format('N');
+    $rules = hourly_rules_for((int)$room['id'], (int)$room['room_type_id']);
+    if (!$rules) {
+        return true;
+    }
+
+    $weekdayRules = [];
+    $onlyRules = [];
+    foreach ($rules as $rule) {
+        $mode = (string)$rule['mode'];
+        if ($mode === 'WEEKDAYS') {
+            $weekdayRules[] = array_map('intval', array_filter(explode(',', (string)$rule['weekdays'])));
+        } elseif ($mode === 'DATES_ONLY') {
+            $onlyRules[] = $rule;
+        } elseif ($mode === 'DATES_EXCEPT') {
+            if (!empty($rule['date_from']) && !empty($rule['date_to'])
+                && $date >= $rule['date_from'] && $date <= $rule['date_to']) {
+                return false;
+            }
+        }
+    }
+
+    if ($weekdayRules) {
+        $match = false;
+        foreach ($weekdayRules as $days) {
+            if (in_array($dow, $days, true)) {
+                $match = true;
+                break;
+            }
+        }
+        if (!$match) {
+            return false;
+        }
+    }
+
+    if ($onlyRules) {
+        $inside = false;
+        foreach ($onlyRules as $rule) {
+            if (!empty($rule['date_from']) && !empty($rule['date_to'])
+                && $date >= $rule['date_from'] && $date <= $rule['date_to']) {
+                $inside = true;
+                break;
+            }
+        }
+        if (!$inside) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Цена почасовой брони: блок часов по фиксированной цене, далее — за каждый
+ * следующий час; если цена за час не задана, блок масштабируется пропорционально.
+ */
+function hourly_price(array $room, string $from, string $to): float
+{
+    $fromMin = time_to_min($from);
+    $toMin = time_to_min($to);
+    if ($toMin <= $fromMin) {
+        return 0.0;
+    }
+    $blockMin = max(30, ((int)($room['hourly_block_hours'] ?? 2)) * 60);
+    $price = (float)($room['hourly_price'] ?? 0);
+    if ($price <= 0) {
+        $price = round(((float)$room['base_price']) / 2, 2);
+    }
+    $duration = $toMin - $fromMin;
+    if ($duration <= $blockMin) {
+        return round($price, 2);
+    }
+    $nextHour = (float)($room['hourly_price_next'] ?? 0);
+    if ($nextHour <= 0) {
+        return round($price * ($duration / $blockMin), 2);
+    }
+    $extraHours = (int)ceil(($duration - $blockMin) / 60);
+    return round($price + $extraHours * $nextHour, 2);
+}
+
+/**
+ * Пересечения для почасовой брони: суточная бронь закрывает весь день,
+ * почасовая — только свои часы.
+ */
+function hourly_conflicts(int $roomId, string $date, string $from, string $to, ?int $excludeId = null, ?string $ignoreHoldCode = null): bool
+{
+    $stmt = db()->prepare('SELECT COUNT(*) FROM blocks WHERE room_id = ? AND date_from <= ? AND date_to > ?');
+    $stmt->execute([$roomId, $date, $date]);
+    if ((int)$stmt->fetchColumn() > 0) {
+        return true;
+    }
+
+    if (holds_conflict_room($roomId, $date, $date, 'HOUR', $from, $to, $ignoreHoldCode)) {
+        return true;
+    }
+
+    $sql = "SELECT id, kind, time_from, time_to FROM bookings
+            WHERE room_id = ? AND status IN ('PENDING','AWAITING','CONFIRMED','CHECKIN')
+            AND date_in <= ? AND date_out > ?";
+    $params = [$roomId, $date, $date];
+    if ($excludeId) {
+        $sql .= ' AND id <> ?';
+        $params[] = $excludeId;
+    }
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+
+    $fromMin = time_to_min($from);
+    $toMin = time_to_min($to);
+    foreach ($stmt->fetchAll() as $row) {
+        if (($row['kind'] ?? 'NIGHT') !== 'HOUR') {
+            return true;
+        }
+        $busyFrom = time_to_min((string)$row['time_from']);
+        $busyTo = time_to_min((string)$row['time_to']);
+        if ($fromMin < $busyTo && $toMin > $busyFrom) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Свободные стартовые слоты почасовой брони на дату.
+ */
+function hourly_slots(array $room, string $date): array
+{
+    if ((int)($room['hourly_enabled'] ?? 0) !== 1 || !hourly_allowed_on($room, $date)) {
+        return [];
+    }
+    $fromMin = time_to_min((string)$room['hourly_from']);
+    $toMin = time_to_min((string)$room['hourly_to']);
+    $step = max(15, (int)($room['hourly_step_min'] ?? 30));
+    $blockMin = max(30, ((int)($room['hourly_block_hours'] ?? 2)) * 60);
+
+    $slots = [];
+    for ($start = $fromMin; $start + $blockMin <= $toMin; $start += $step) {
+        $end = $start + $blockMin;
+        if (!hourly_conflicts((int)$room['id'], $date, min_to_time($start), min_to_time($end))) {
+            $slots[] = ['from' => min_to_time($start), 'to' => min_to_time($end), 'price' => hourly_price($room, min_to_time($start), min_to_time($end))];
+        }
+    }
+    return $slots;
+}
+
+/**
+ * Занятые интервалы по номерам на дату — для совместимого API (timegrid.brl).
+ */
+function timegrid_for(string $date): array
+{
+    $grid = [];
+    foreach (hour_busy_for($date) as $roomId => $items) {
+        foreach ($items as $item) {
+            $grid[(int)$roomId][] = ['s' => $item['s'], 'e' => $item['e']];
+        }
+    }
+    return $grid;
+}
+
+/**
+ * Занятость номеров на дату с деталями: время, статус, id брони.
+ * Возвращает [room_id => [ ['s','e','status','id'], ... ]].
+ */
+function hour_busy_for(string $date): array
+{
+    $stmt = db()->prepare("SELECT id, room_id, kind, status, time_from, time_to FROM bookings
+        WHERE status IN ('PENDING','AWAITING','CONFIRMED','CHECKIN') AND date_in <= ? AND date_out > ?");
+    $stmt->execute([$date, $date]);
+    $grid = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $roomId = (int)$row['room_id'];
+        if (($row['kind'] ?? 'NIGHT') === 'HOUR') {
+            $grid[$roomId][] = [
+                's' => (string)$row['time_from'],
+                'e' => (string)$row['time_to'],
+                'status' => (string)$row['status'],
+                'id' => (int)$row['id'],
+            ];
+        } else {
+            $grid[$roomId][] = ['s' => '00:00', 'e' => '24:00', 'status' => (string)$row['status'], 'id' => (int)$row['id']];
+        }
+    }
+
+    $stmt = db()->prepare('SELECT room_id, id FROM blocks WHERE date_from <= ? AND date_to > ?');
+    $stmt->execute([$date, $date]);
+    foreach ($stmt->fetchAll() as $row) {
+        $grid[(int)$row['room_id']][] = ['s' => '00:00', 'e' => '24:00', 'status' => 'BLOCK', 'id' => 0];
+    }
+    return $grid;
+}
+
+/* ---------- Предоплата ---------- */
+
+/**
+ * Обязательная предоплата по категории: процент от суммы или фиксированная сумма.
+ */
+function prepay_for_type(?array $type, float $total): float
+{
+    if (!$type || (int)($type['prepay_required'] ?? 0) !== 1) {
+        return 0.0;
+    }
+    $value = (float)($type['prepay_value'] ?? 0);
+    if ($value <= 0) {
+        return 0.0;
+    }
+    $amount = ((string)($type['prepay_type'] ?? 'PERCENT')) === 'FIXED'
+        ? $value
+        : round($total * $value / 100, 2);
+    return max(0.0, min($amount, $total));
+}
+
+/* ---------- Доступность ---------- */
+
+/**
+ * Занятые интервалы по номерам за период. Возвращает [room_id => [ [in,out,status,booking_id], ... ]].
+ */
+function busy_map(string $from, string $to): array
+{
+    $stmt = db()->prepare("SELECT b.id, b.room_id, b.date_in, b.date_out, b.status, b.total, b.prepaid,
+            b.adults, b.children, b.source, g.last_name, g.first_name, g.phone
+        FROM bookings b LEFT JOIN guests g ON g.id = b.guest_id
+        WHERE b.status IN ('PENDING','AWAITING','CONFIRMED','CHECKIN')
+        AND b.date_in < ? AND b.date_out > ?");
+    $stmt->execute([$to, $from]);
+    $map = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $map[(int)$row['room_id']][] = $row;
+    }
+
+    $stmt = db()->prepare('SELECT room_id, date_from, date_to, reason FROM blocks WHERE date_from < ? AND date_to > ?');
+    $stmt->execute([$to, $from]);
+    foreach ($stmt->fetchAll() as $row) {
+        $map[(int)$row['room_id']][] = [
+            'id' => 0,
+            'room_id' => $row['room_id'],
+            'date_in' => $row['date_from'],
+            'date_out' => $row['date_to'],
+            'status' => 'BLOCK',
+        ];
+    }
+    return $map;
+}
+
+function room_is_free(int $roomId, string $dateIn, string $dateOut, ?int $excludeBookingId = null, ?string $ignoreHoldCode = null): bool
+{
+    $sql = "SELECT COUNT(*) FROM bookings
+        WHERE room_id = ? AND status IN ('PENDING','AWAITING','CONFIRMED','CHECKIN')
+        AND date_in < ? AND date_out > ?";
+    $params = [$roomId, $dateOut, $dateIn];
+    if ($excludeBookingId) {
+        $sql .= ' AND id <> ?';
+        $params[] = $excludeBookingId;
+    }
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    if ((int)$stmt->fetchColumn() > 0) {
+        return false;
+    }
+
+    $stmt = db()->prepare('SELECT COUNT(*) FROM blocks WHERE room_id = ? AND date_from < ? AND date_to > ?');
+    $stmt->execute([$roomId, $dateOut, $dateIn]);
+    if ((int)$stmt->fetchColumn() > 0) {
+        return false;
+    }
+
+    return !holds_conflict_room($roomId, $dateIn, $dateOut, 'NIGHT', '', '', $ignoreHoldCode);
+}
+
+/**
+ * Свободные номера категории на даты.
+ */
+function free_rooms_for_type(int $roomTypeId, string $dateIn, string $dateOut): array
+{
+    $stmt = db()->prepare("SELECT id, name FROM rooms WHERE room_type_id = ? AND status = 'ACTIVE' ORDER BY sort, id");
+    $stmt->execute([$roomTypeId]);
+    $free = [];
+    foreach ($stmt->fetchAll() as $room) {
+        if (room_is_free((int)$room['id'], $dateIn, $dateOut)) {
+            $free[] = $room;
+        }
+    }
+    return $free;
+}
+
+/* ---------- Брони ---------- */
+
+function booking_code(): string
+{
+    return 'B' . strtoupper(bin2hex(random_bytes(3)));
+}
+
+/**
+ * Создание брони. Транзакция блокирует строку номера, поэтому двойная
+ * продажа одного номера на одни даты невозможна даже при параллельных запросах.
+ */
+function booking_create(array $data, bool $managed = false): array
+{
+    $pdo = db();
+    $roomId = (int)($data['room_id'] ?? 0);
+    $dateIn = valid_date($data['date_in'] ?? null);
+    $dateOut = valid_date($data['date_out'] ?? null);
+
+    $kind = ($data['kind'] ?? 'NIGHT') === 'HOUR' ? 'HOUR' : 'NIGHT';
+    // Для суточной брони время — пожелание гостя (заезд с / выезд до), на занятость не влияет.
+    $timeFrom = valid_time($data['time_from'] ?? null) ?? '';
+    $timeTo = valid_time($data['time_to'] ?? null) ?? '';
+
+    if ($kind === 'HOUR') {
+        if (!$dateIn || $timeFrom === '' || $timeTo === '' || time_to_min($timeTo) <= time_to_min($timeFrom)) {
+            return ['ok' => false, 'error' => 'Укажите дату и корректное время почасовой брони.'];
+        }
+        // Почасовой слот живёт внутри одного дня, диапазон нужен только для запросов.
+        $dateOut = date('Y-m-d', strtotime($dateIn . ' +1 day'));
+    }
+
+    if ($roomId <= 0 || !$dateIn || !$dateOut || $dateOut <= $dateIn) {
+        return ['ok' => false, 'error' => 'Проверьте номер и даты: выезд должен быть позже заезда.'];
+    }
+
+    if (!$managed) {
+        $pdo->beginTransaction();
+    }
+    try {
+        $lock = db_is_mysql() ? ' FOR UPDATE' : '';
+        $stmt = $pdo->prepare('SELECT r.id, r.room_type_id, t.object_id, t.capacity_adults, t.capacity_children
+            FROM rooms r JOIN room_types t ON t.id = r.room_type_id
+            WHERE r.id = ? AND r.status = ' . "'ACTIVE'" . $lock);
+        $stmt->execute([$roomId]);
+        $room = $stmt->fetch();
+        if (!$room) {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => 'Номер не найден или выведен из эксплуатации.'];
+        }
+        $roomTypeId = (int)$room['room_type_id'];
+        $typeRow = room_type_get($roomTypeId);
+
+        if ($kind === 'HOUR') {
+            $roomRow = room_get($roomId) ?? [];
+            if ((int)($roomRow['hourly_enabled'] ?? 0) !== 1) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Номер не доступен для почасового бронирования.'];
+            }
+            if (!hourly_allowed_on($roomRow, $dateIn)) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'На эту дату почасовое бронирование не разрешено.'];
+            }
+            $openFrom = time_to_min((string)$roomRow['hourly_from']);
+            $openTo = time_to_min((string)$roomRow['hourly_to']);
+            $needMin = max(30, ((int)$roomRow['hourly_block_hours']) * 60);
+            if (time_to_min($timeFrom) < $openFrom || time_to_min($timeTo) > $openTo
+                || (time_to_min($timeTo) - time_to_min($timeFrom)) < $needMin) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Время вне окна почасовки или короче минимального блока.'];
+            }
+            if (hourly_conflicts($roomId, $dateIn, $timeFrom, $timeTo)) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Это время уже занято.'];
+            }
+            $total = isset($data['total']) && (float)$data['total'] > 0
+                ? (float)$data['total']
+                : hourly_price($roomRow, $timeFrom, $timeTo);
+        } else {
+            if (!room_is_free($roomId, $dateIn, $dateOut)) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Номер занят на выбранные даты.'];
+            }
+            $total = isset($data['total']) && (float)$data['total'] > 0
+                ? (float)$data['total']
+                : stay_total($roomTypeId, $dateIn, $dateOut);
+        }
+
+        $prepay = prepay_for_type($typeRow, $total);
+        $status = (string)($data['status'] ?? 'CONFIRMED');
+        if ($prepay > 0 && ($data['source'] ?? 'MANUAL') === 'SITE' && $status === 'PENDING') {
+            $status = 'AWAITING';
+        }
+        $prepayDueAt = null;
+        if ($prepay > 0 && ($data['source'] ?? 'MANUAL') === 'SITE') {
+            $ttl = max(5, (int)setting_get('prepay_ttl_minutes', '60'));
+            $prepayDueAt = date('Y-m-d H:i:s', time() + $ttl * 60);
+        }
+
+        $code = booking_code();
+        $companyRow = company_for_room($roomId);
+        $companyId = $companyRow !== null ? (int)$companyRow['id'] : null;
+        $methodId = (int)($data['payment_method_id'] ?? 0);
+        $bankId = null;
+        if ($methodId > 0 && $companyId !== null) {
+            $mstmt = $pdo->prepare('SELECT bank_account_id FROM payment_methods WHERE id = ? AND company_id = ?');
+            $mstmt->execute([$methodId, $companyId]);
+            $bankId = $mstmt->fetchColumn();
+            $bankId = $bankId !== false && $bankId !== null ? (int)$bankId : null;
+            if ($mstmt->rowCount() === 0) {
+                $methodId = 0;
+            }
+        }
+        $columns = [
+            'code', 'group_code', 'group_id', 'object_id', 'room_id', 'room_type_id', 'guest_id',
+            'date_in', 'date_out', 'kind', 'time_from', 'time_to', 'adults', 'children',
+            'status', 'total', 'prepaid', 'prepay_required', 'prepay_due_at',
+            'source', 'channel_id', 'external_id', 'roistat_visit', 'comment', 'created_by',
+            'company_id', 'payment_method_id', 'bank_account_id',
+        ];
+        $values = [
+            $code,
+            (string)($data['group_code'] ?? $code),
+            isset($data['group_id']) ? (int)$data['group_id'] : null,
+            (int)$room['object_id'],
+            $roomId,
+            $roomTypeId,
+            $data['guest_id'] ? (int)$data['guest_id'] : null,
+            $dateIn,
+            $dateOut,
+            $kind,
+            $timeFrom,
+            $timeTo,
+            max(1, (int)($data['adults'] ?? 1)),
+            max(0, (int)($data['children'] ?? 0)),
+            $status,
+            $total,
+            0,
+            $prepay,
+            $prepayDueAt,
+            $data['source'] ?? 'MANUAL',
+            $data['channel_id'] ?? null,
+            $data['external_id'] ?? null,
+            mb_substr((string)($data['roistat_visit'] ?? ''), 0, 64),
+            $data['comment'] ?? null,
+            $data['created_by'] ?? 'Система',
+            $companyId,
+            $methodId > 0 ? $methodId : null,
+            $bankId,
+        ];
+        $placeholders = implode(',', array_fill(0, count($values), '?'));
+        $stmt = $pdo->prepare('INSERT INTO bookings (' . implode(',', $columns) . ", created_at)
+            VALUES ({$placeholders},NOW())");
+        $stmt->execute($values);
+        $bookingId = (int)$pdo->lastInsertId();
+        booking_log($bookingId, (string)($data['created_by'] ?? 'Система'), 'create', [
+            'in' => $dateIn, 'out' => $dateOut, 'kind' => $kind,
+            'time' => $timeFrom . '-' . $timeTo, 'room' => $roomId, 'total' => $total, 'prepay' => $prepay,
+        ]);
+        if (!$managed) {
+            $pdo->commit();
+            outbox_push('booking.created', booking_get($bookingId));
+            roistat_push('booking.created', booking_get($bookingId));
+        }
+
+        return ['ok' => true, 'id' => $bookingId, 'code' => $code];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log('booking_create failed', ['error' => $e->getMessage()]);
+        return ['ok' => false, 'error' => 'Не удалось создать бронь. Повторите попытку.'];
+    }
+}
+
+function booking_get(int $id): ?array
+{
+    $stmt = db()->prepare('SELECT b.*, r.name AS room_name, t.name AS type_name,
+            g.last_name, g.first_name, g.middle_name, g.phone, g.email
+        FROM bookings b
+        JOIN rooms r ON r.id = b.room_id
+        JOIN room_types t ON t.id = b.room_type_id
+        LEFT JOIN guests g ON g.id = b.guest_id
+        WHERE b.id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function booking_log(int $bookingId, string $user, string $action, array $payload = []): void
+{
+    $stmt = db()->prepare('INSERT INTO booking_log (booking_id, user_label, action, payload) VALUES (?,?,?,?)');
+    $stmt->execute([$bookingId, $user, $action, json_encode($payload, JSON_UNESCAPED_UNICODE)]);
+}
+
+function booking_update(int $id, array $data, string $user): array
+{
+    $current = booking_get($id);
+    if (!$current) {
+        return ['ok' => false, 'error' => 'Бронь не найдена.'];
+    }
+
+    $roomId = (int)($data['room_id'] ?? $current['room_id']);
+    $kind = (string)($current['kind'] ?? 'NIGHT') === 'HOUR' ? 'HOUR' : 'NIGHT';
+    $timeFrom = valid_time($data['time_from'] ?? ($current['time_from'] ?? '')) ?? '';
+    $timeTo = valid_time($data['time_to'] ?? ($current['time_to'] ?? '')) ?? '';
+
+    $dateIn = valid_date($data['date_in'] ?? $current['date_in']) ?? $current['date_in'];
+    $dateOut = valid_date($data['date_out'] ?? $current['date_out']) ?? $current['date_out'];
+
+    if ($kind === 'HOUR') {
+        // Почасовая бронь всегда живёт в пределах одного дня.
+        $dateOut = date('Y-m-d', strtotime($dateIn . ' +1 day'));
+        if ($timeFrom === '' || $timeTo === '' || time_to_min($timeTo) <= time_to_min($timeFrom)) {
+            return ['ok' => false, 'error' => 'Укажите корректное время почасовой брони.'];
+        }
+    } elseif ($dateOut <= $dateIn) {
+        return ['ok' => false, 'error' => 'Дата выезда должна быть позже даты заезда.'];
+    }
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        $lock = db_is_mysql() ? ' FOR UPDATE' : '';
+        $pdo->prepare('SELECT id FROM rooms WHERE id = ?' . $lock)->execute([$roomId]);
+
+        if ($kind === 'HOUR') {
+            $roomRow = room_get($roomId);
+            if (!$roomRow || (int)$roomRow['hourly_enabled'] !== 1) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Номер не доступен для почасового бронирования.'];
+            }
+            if (hourly_conflicts($roomId, $dateIn, $timeFrom, $timeTo, $id)) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Это время уже занято.'];
+            }
+        } elseif (!room_is_free($roomId, $dateIn, $dateOut, $id)) {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => 'Этот номер занят на выбранные даты.'];
+        }
+
+        $typeId = (int)$current['room_type_id'];
+        if ($roomId !== (int)$current['room_id']) {
+            $stmt = $pdo->prepare('SELECT room_type_id FROM rooms WHERE id = ?');
+            $stmt->execute([$roomId]);
+            $typeId = (int)$stmt->fetchColumn();
+        }
+
+        $total = isset($data['total']) && $data['total'] !== ''
+            ? (float)$data['total']
+            : ($kind === 'HOUR'
+                ? hourly_price($roomRow ?? [], $timeFrom, $timeTo)
+                : stay_total($typeId, $dateIn, $dateOut));
+
+        // Предоплата пересчитывается вместе с суммой и датами, иначе бронь живёт по старым правилам.
+        $type = room_type_get($typeId);
+        $prepay = prepay_for_type($type, $total);
+        $paid = booking_paid($id);
+        $status = (string)($data['status'] ?? $current['status']);
+        $prepayDueAt = null;
+        if ($status === 'AWAITING') {
+            if ($prepay > 0 && $paid < $prepay) {
+                $ttl = max(5, (int)setting_get('prepay_ttl_minutes', '60'));
+                $prepayDueAt = $current['prepay_due_at'] ?: date('Y-m-d H:i:s', time() + $ttl * 60);
+            } else {
+                $status = 'CONFIRMED';
+            }
+        }
+
+        $stmt = $pdo->prepare('UPDATE bookings SET room_id = ?, room_type_id = ?, date_in = ?, date_out = ?,
+            kind = ?, time_from = ?, time_to = ?, adults = ?, children = ?, total = ?,
+            prepay_required = ?, prepay_due_at = ?, comment = ?, status = ?, guest_id = ?, updated_at = NOW()
+            WHERE id = ?');
+        $stmt->execute([
+            $roomId,
+            $typeId,
+            $dateIn,
+            $dateOut,
+            $kind,
+            $timeFrom,
+            $timeTo,
+            max(1, (int)($data['adults'] ?? $current['adults'])),
+            max(0, (int)($data['children'] ?? $current['children'])),
+            $total,
+            $prepay,
+            $prepayDueAt,
+            $data['comment'] ?? $current['comment'],
+            $status,
+            $data['guest_id'] ?? $current['guest_id'],
+            $id,
+        ]);
+        booking_log($id, $user, 'update', $data);
+        $pdo->commit();
+        outbox_push('booking.updated', booking_get($id));
+        return ['ok' => true];
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        app_log('booking_update failed', ['error' => $e->getMessage()]);
+        return ['ok' => false, 'error' => 'Не удалось сохранить бронь.'];
+    }
+}
+
+function booking_cancel(int $id, string $reason, string $user): array
+{
+    $booking = booking_get($id);
+    if (!$booking) {
+        return ['ok' => false, 'error' => 'Бронь не найдена.'];
+    }
+    $stmt = db()->prepare("UPDATE bookings SET status = 'CANCELLED', cancelled_at = NOW(), cancel_reason = ?, updated_at = NOW() WHERE id = ?");
+    $stmt->execute([mb_substr($reason, 0, 250), $id]);
+    booking_log($id, $user, 'cancel', ['reason' => $reason]);
+    outbox_push('booking.cancelled', ['id' => $id, 'code' => $booking['code']]);
+    return ['ok' => true];
+}
+
+function bookings_search(array $filters, int $limit = 200): array
+{
+    $sql = 'SELECT b.*, r.name AS room_name, t.name AS type_name, g.last_name, g.first_name, g.phone
+        FROM bookings b
+        JOIN rooms r ON r.id = b.room_id
+        JOIN room_types t ON t.id = b.room_type_id
+        LEFT JOIN guests g ON g.id = b.guest_id
+        WHERE 1 = 1';
+    $params = [];
+
+    // Тип события: заезд, выезд или проживание в периоде.
+    $event = (string)($filters['event'] ?? '');
+    if ($event === 'arrival') {
+        if (!empty($filters['from'])) {
+            $sql .= ' AND b.date_in >= ?';
+            $params[] = $filters['from'];
+        }
+        if (!empty($filters['to'])) {
+            $sql .= ' AND b.date_in <= ?';
+            $params[] = $filters['to'];
+        }
+    } elseif ($event === 'departure') {
+        if (!empty($filters['from'])) {
+            $sql .= ' AND b.date_out >= ?';
+            $params[] = $filters['from'];
+        }
+        if (!empty($filters['to'])) {
+            $sql .= ' AND b.date_out <= ?';
+            $params[] = $filters['to'];
+        }
+    } else {
+        if (!empty($filters['from'])) {
+            $sql .= ' AND b.date_out >= ?';
+            $params[] = $filters['from'];
+        }
+        if (!empty($filters['to'])) {
+            $sql .= ' AND b.date_in <= ?';
+            $params[] = $filters['to'];
+        }
+    }
+    if (!empty($filters['status'])) {
+        $sql .= ' AND b.status = ?';
+        $params[] = $filters['status'];
+    }
+    if (!empty($filters['q'])) {
+        $sql .= ' AND (b.code LIKE ? OR g.last_name LIKE ? OR g.phone LIKE ? OR r.name LIKE ?)';
+        $like = '%' . $filters['q'] . '%';
+        array_push($params, $like, $like, $like, $like);
+    }
+    if (!empty($filters['direction'])) {
+        $sql .= ' AND r.direction_id = ?';
+        $params[] = (int)$filters['direction'];
+    }
+    if (!empty($filters['location'])) {
+        $sql .= ' AND r.direction_id IN (SELECT id FROM directions WHERE location_id = ?)';
+        $params[] = (int)$filters['location'];
+    }
+    if (!empty($filters['scope']) && is_array($filters['scope'])) {
+        $scopeIds = $filters['scope'] ?: [0];
+        $in = implode(',', array_fill(0, count($scopeIds), '?'));
+        $sql .= ' AND r.direction_id IN (' . $in . ')';
+        foreach ($scopeIds as $dirId) {
+            $params[] = (int)$dirId;
+        }
+    }
+
+    $sortMap = [
+        'code'     => 'b.code',
+        'guest'    => 'g.last_name',
+        'room'     => 'r.name',
+        'date_in'  => 'b.date_in',
+        'date_out' => 'b.date_out',
+        'total'    => 'b.total',
+        'status'   => 'b.status',
+        'created'  => 'b.created_at',
+    ];
+    $sortKey = (string)($filters['sort'] ?? '');
+    $sort = $sortMap[$sortKey] ?? 'b.date_in';
+    $dir = ((string)($filters['dir'] ?? '')) === 'asc' ? 'ASC' : 'DESC';
+    $sql .= ' ORDER BY ' . $sort . ' ' . $dir . ', b.id DESC LIMIT ' . max(1, min(500, $limit));
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+/* ---------- Гости ---------- */
+
+function guests_search(string $q = '', int $limit = 100, ?int $locationId = null): array
+{
+    $scope = '';
+    if ($locationId !== null) {
+        $scope = ' AND EXISTS (SELECT 1 FROM bookings b JOIN rooms r ON r.id = b.room_id
+            JOIN directions d ON d.id = r.direction_id WHERE b.guest_id = g.id AND d.location_id = ' . (int)$locationId . ')';
+    }
+    if ($q === '') {
+        $stmt = db()->prepare('SELECT * FROM guests g WHERE 1=1' . $scope . ' ORDER BY id DESC LIMIT ' . max(1, min(300, $limit)));
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+    $like = '%' . $q . '%';
+    $stmt = db()->prepare('SELECT * FROM guests g WHERE (last_name LIKE ? OR first_name LIKE ? OR phone LIKE ? OR email LIKE ?)' . $scope . '
+        ORDER BY id DESC LIMIT ' . max(1, min(300, $limit)));
+    $stmt->execute([$like, $like, $like, $like]);
+    return $stmt->fetchAll();
+}
+
+function guest_get(int $id): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM guests WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function guest_save(?int $id, array $data): int
+{
+    $fields = [
+        'last_name'   => mb_substr(trim((string)($data['last_name'] ?? '')), 0, 80),
+        'first_name'  => mb_substr(trim((string)($data['first_name'] ?? '')), 0, 80),
+        'middle_name' => mb_substr(trim((string)($data['middle_name'] ?? '')), 0, 80),
+        'phone'       => mb_substr(preg_replace('/[^\d\+\-\(\) ]/', '', (string)($data['phone'] ?? '')) ?? '', 0, 32),
+        'email'       => mb_substr(trim((string)($data['email'] ?? '')), 0, 120),
+        'country'     => mb_substr(trim((string)($data['country'] ?? '')), 0, 80),
+        'note'        => mb_substr(trim((string)($data['note'] ?? '')), 0, 2000),
+    ];
+    if ($fields['email'] !== '' && !filter_var($fields['email'], FILTER_VALIDATE_EMAIL)) {
+        $fields['email'] = '';
+    }
+
+    if ($id) {
+        db()->prepare('UPDATE guests SET last_name=?, first_name=?, middle_name=?, phone=?, email=?, country=?, note=?, updated_at=NOW() WHERE id=?')
+            ->execute([...array_values($fields), $id]);
+        return $id;
+    }
+    db()->prepare('INSERT INTO guests (last_name, first_name, middle_name, phone, email, country, note, created_at) VALUES (?,?,?,?,?,?,?,NOW())')
+        ->execute(array_values($fields));
+    return (int)db()->lastInsertId();
+}
+
+function guest_bookings(int $guestId): array
+{
+    $stmt = db()->prepare('SELECT b.*, r.name AS room_name FROM bookings b JOIN rooms r ON r.id = b.room_id
+        WHERE b.guest_id = ? ORDER BY b.date_in DESC');
+    $stmt->execute([$guestId]);
+    return $stmt->fetchAll();
+}
+
+/* ---------- Оплаты ---------- */
+
+function payments_for_booking(int $bookingId): array
+{
+    $stmt = db()->prepare('SELECT * FROM payments WHERE booking_id = ? ORDER BY paid_at DESC, id DESC');
+    $stmt->execute([$bookingId]);
+    return $stmt->fetchAll();
+}
+
+function booking_paid(int $bookingId): float
+{
+    $stmt = db()->prepare("SELECT COALESCE(SUM(amount), 0) FROM payments WHERE booking_id = ? AND status = 'PAID'");
+    $stmt->execute([$bookingId]);
+    return (float)$stmt->fetchColumn();
+}
+
+function payment_add(int $bookingId, float $amount, string $method, string $comment, string $user, string $provider = '', string $externalId = '', string $status = 'PAID'): void
+{
+    if ($amount <= 0) {
+        return;
+    }
+    // Деньги принимает юрлицо брони: способ оплаты и счёт берём из его справочника.
+    $companyId = null;
+    $methodId = null;
+    $bankId = null;
+    $bstmt = db()->prepare('SELECT company_id, payment_method_id FROM bookings WHERE id = ?');
+    $bstmt->execute([$bookingId]);
+    $brow = $bstmt->fetch();
+    if ($brow) {
+        $companyId = (int)($brow['company_id'] ?? 0) ?: null;
+        $preset = (int)($brow['payment_method_id'] ?? 0);
+        if ($companyId !== null) {
+            $mstmt = db()->prepare('SELECT id, bank_account_id FROM payment_methods
+                WHERE company_id = ? AND code = ? AND active = 1 ORDER BY sort, id LIMIT 1');
+            $mstmt->execute([$companyId, $method]);
+            $mrow = $mstmt->fetch();
+            if (!$mrow && $preset > 0) {
+                $mstmt = db()->prepare('SELECT id, bank_account_id FROM payment_methods WHERE id = ? AND company_id = ?');
+                $mstmt->execute([$preset, $companyId]);
+                $mrow = $mstmt->fetch();
+            }
+            if ($mrow) {
+                $methodId = (int)$mrow['id'];
+                $bankId = (int)($mrow['bank_account_id'] ?? 0) ?: null;
+            }
+        }
+    }
+    db()->prepare('INSERT INTO payments (booking_id, amount, method, provider, status, external_id, paid_at, comment, created_by,
+            company_id, payment_method_id, bank_account_id)
+        VALUES (?,?,?,?,?,?,NOW(),?,?,?,?,?)')
+        ->execute([$bookingId, $amount, $method, $provider, $status, $externalId, mb_substr($comment, 0, 250), $user,
+            $companyId, $methodId, $bankId]);
+
+    $paid = booking_paid($bookingId);
+    db()->prepare('UPDATE bookings SET prepaid = ?, updated_at = NOW() WHERE id = ?')->execute([$paid, $bookingId]);
+    booking_log($bookingId, $user, 'payment', ['amount' => $amount, 'method' => $method]);
+
+    // Оплата получена — удержание превращается в подтверждённую бронь.
+    $stmt = db()->prepare("UPDATE bookings
+        SET status = 'CONFIRMED', prepay_due_at = NULL, updated_at = NOW()
+        WHERE id = ? AND status = 'AWAITING' AND prepay_required > 0 AND ? >= prepay_required");
+    $stmt->execute([$bookingId, $paid]);
+    if ($stmt->rowCount() > 0) {
+        booking_log($bookingId, $user, 'status', ['status' => 'CONFIRMED', 'reason' => 'prepay_paid']);
+    }
+}
+
+/* ---------- Отчёты ---------- */
+
+function report_stats(string $from, string $to, ?int $locationId = null, ?int $directionId = null, ?array $scopeDirections = null): array
+{
+    $days = max(1, nights_between($from, $to));
+
+    $filtered = ($locationId !== null || $directionId !== null || $scopeDirections !== null);
+    $ids = [];
+    if ($filtered) {
+        $roomsTotal = 0;
+        foreach (rooms_all(false, $locationId, $directionId) as $r) {
+            if ($scopeDirections !== null && !in_array((int)($r['direction_id'] ?? 0), $scopeDirections, true)) {
+                continue;
+            }
+            $ids[] = (int)$r['id'];
+            if ($r['status'] === 'ACTIVE') {
+                $roomsTotal++;
+            }
+        }
+    } else {
+        $roomsTotal = (int)db()->query("SELECT COUNT(*) FROM rooms WHERE status = 'ACTIVE'")->fetchColumn();
+    }
+    $in = implode(',', $ids ?: [0]);
+    $cond = $filtered ? " AND room_id IN ($in)" : '';
+    $condB = $filtered ? " AND b.room_id IN ($in)" : '';
+    $condPay = $filtered
+        ? " AND EXISTS (SELECT 1 FROM bookings pb WHERE pb.id = payments.booking_id AND pb.room_id IN ($in))"
+        : '';
+
+    $stmt = db()->prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(total),0) AS revenue
+        FROM bookings WHERE status IN ('CONFIRMED','CHECKIN','CHECKOUT') AND date_in >= ? AND date_in < ?" . $cond);
+    $stmt->execute([$from, $to]);
+    $booked = $stmt->fetch();
+
+    // Ночь-продажи: сколько ночей занято за период
+    $stmt = db()->prepare("SELECT COUNT(*) FROM bookings b
+        WHERE b.status IN ('CONFIRMED','CHECKIN','CHECKOUT') AND b.date_in < ? AND b.date_out > ?" . $condB);
+    $stmt->execute([$to, $from]);
+    $bookingsInPeriod = (int)$stmt->fetchColumn();
+
+    $occupiedNights = 0;
+    $stmt = db()->prepare("SELECT date_in, date_out FROM bookings WHERE status IN ('CONFIRMED','CHECKIN','CHECKOUT') AND date_in < ? AND date_out > ?" . $cond);
+    $stmt->execute([$to, $from]);
+    foreach ($stmt->fetchAll() as $row) {
+        $start = max(strtotime($from), strtotime((string)$row['date_in']));
+        $end = min(strtotime($to), strtotime((string)$row['date_out']));
+        if ($end > $start) {
+            $occupiedNights += (int)round(($end - $start) / 86400);
+        }
+    }
+
+    $roomNights = max(1, $roomsTotal * $days);
+    $occupancy = round($occupiedNights / $roomNights * 100, 1);
+
+    $stmt = db()->prepare("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status = 'PAID' AND paid_at >= ? AND paid_at < ?" . $condPay);
+    $stmt->execute([$from, $to . ' 23:59:59']);
+    $cash = (float)$stmt->fetchColumn();
+
+    $revenue = (float)$booked['revenue'];
+    $adr = $occupiedNights > 0 ? round($revenue / $occupiedNights, 2) : 0;
+    $revpar = $roomNights > 0 ? round($revenue / $roomNights, 2) : 0;
+
+    $stmt = db()->prepare("SELECT source, COUNT(*) AS cnt, COALESCE(SUM(total),0) AS revenue
+        FROM bookings WHERE status IN ('CONFIRMED','CHECKIN','CHECKOUT') AND date_in >= ? AND date_in < ?" . $cond . "
+        GROUP BY source ORDER BY revenue DESC");
+    $stmt->execute([$from, $to]);
+    $sources = $stmt->fetchAll();
+
+    $stmt = db()->prepare("SELECT t.name, COUNT(b.id) AS cnt, COALESCE(SUM(b.total),0) AS revenue
+        FROM bookings b JOIN room_types t ON t.id = b.room_type_id
+        WHERE b.status IN ('CONFIRMED','CHECKIN','CHECKOUT') AND b.date_in >= ? AND b.date_in < ?" . $condB . "
+        GROUP BY t.id, t.name ORDER BY revenue DESC");
+    $stmt->execute([$from, $to]);
+    $byType = $stmt->fetchAll();
+
+    return [
+        'days' => $days,
+        'rooms_total' => $roomsTotal,
+        'bookings' => (int)$booked['cnt'],
+        'bookings_in_period' => $bookingsInPeriod,
+        'occupied_nights' => $occupiedNights,
+        'occupancy' => $occupancy,
+        'revenue' => $revenue,
+        'cash' => $cash,
+        'adr' => $adr,
+        'revpar' => $revpar,
+        'sources' => $sources,
+        'by_type' => $byType,
+    ];
+}
+
+/* ---------- Каналы: исходящая очередь ---------- */
+
+function outbox_push(string $event, ?array $booking): void
+{
+    if (!$booking) {
+        return;
+    }
+    $channels = db()->query('SELECT id, code FROM channels WHERE enabled = 1 AND push_url <> ""')->fetchAll();
+    if (!$channels) {
+        return;
+    }
+    $payload = json_encode([
+        'event' => $event,
+        'booking' => [
+            'code' => $booking['code'] ?? '',
+            'room' => $booking['room_name'] ?? '',
+            'room_type_id' => $booking['room_type_id'] ?? 0,
+            'date_in' => $booking['date_in'] ?? ($booking['in'] ?? ''),
+            'date_out' => $booking['date_out'] ?? ($booking['out'] ?? ''),
+            'status' => $booking['status'] ?? '',
+            'total' => $booking['total'] ?? 0,
+        ],
+    ], JSON_UNESCAPED_UNICODE);
+
+    $stmt = db()->prepare('INSERT INTO sync_outbox (channel_id, event, payload, status, created_at) VALUES (?,?,?,?,NOW())');
+    foreach ($channels as $ch) {
+        $stmt->execute([(int)$ch['id'], $event, $payload, 'NEW']);
+    }
+}
+
+/**
+ * Передача брони в Roistat: метка визита связывает заказ с рекламным источником.
+ */
+function roistat_push(string $event, ?array $booking): void
+{
+    if (!$booking) {
+        return;
+    }
+    $config = json_decode((string)setting_get('roistat', '{}'), true);
+    if (!is_array($config) || empty($config['enabled']) || empty($config['webhook'])) {
+        return;
+    }
+    $webhook = (string)$config['webhook'];
+    if (!is_public_https_url($webhook)) {
+        return;
+    }
+
+    $payload = (string)json_encode([
+        'event'         => $event,
+        'order_id'      => (int)($booking['id'] ?? 0),
+        'order_num'     => (string)($booking['code'] ?? ''),
+        'sum'           => (float)($booking['total'] ?? 0),
+        'status'        => (string)($booking['status'] ?? ''),
+        'date_in'       => (string)($booking['date_in'] ?? ''),
+        'date_out'      => (string)($booking['date_out'] ?? ''),
+        'kind'          => (string)($booking['kind'] ?? 'NIGHT'),
+        'room'          => (string)($booking['room_name'] ?? ''),
+        'roistat_visit' => (string)($booking['roistat_visit'] ?? ''),
+        'project'       => (string)($config['project'] ?? ''),
+    ], JSON_UNESCAPED_UNICODE);
+
+    $response = http_request('POST', $webhook, [], $payload, 8);
+    if ($response['status'] < 200 || $response['status'] >= 300) {
+        app_log('roistat push failed', [
+            'status' => $response['status'],
+            'error'  => $response['error'],
+            'order'  => (string)($booking['code'] ?? ''),
+        ]);
+    }
+}
+
+function outbox_flush(int $limit = 20): array
+{
+    $stmt = db()->prepare("SELECT o.*, c.push_url, c.code AS channel_code FROM sync_outbox o
+        JOIN channels c ON c.id = o.channel_id
+        WHERE o.status IN ('NEW','FAILED') AND c.enabled = 1 AND c.push_url <> ''
+        ORDER BY o.id LIMIT " . max(1, min(100, $limit)));
+    $stmt->execute();
+    $rows = $stmt->fetchAll();
+
+    $sent = 0;
+    $failed = 0;
+    foreach ($rows as $row) {
+        $url = (string)$row['push_url'];
+        if (!is_public_https_url($url)) {
+            db()->prepare("UPDATE sync_outbox SET status='FAILED', attempts=attempts+1, last_error='Адрес выгрузки должен быть публичным https', updated_at=NOW() WHERE id=?")
+                ->execute([(int)$row['id']]);
+            $failed++;
+            continue;
+        }
+        $res = http_request('POST', $url, ['X-Channel: ' . $row['channel_code']], (string)$row['payload']);
+        if ($res['status'] >= 200 && $res['status'] < 300) {
+            db()->prepare("UPDATE sync_outbox SET status='SENT', attempts=attempts+1, updated_at=NOW() WHERE id=?")
+                ->execute([(int)$row['id']]);
+            $sent++;
+        } else {
+            db()->prepare("UPDATE sync_outbox SET status='FAILED', attempts=attempts+1, last_error=?, updated_at=NOW() WHERE id=?")
+                ->execute([mb_substr($res['error'] !== '' ? $res['error'] : 'HTTP ' . $res['status'], 0, 480), (int)$row['id']]);
+            $failed++;
+        }
+    }
+    db()->exec('UPDATE channels SET last_sync_at = NOW() WHERE enabled = 1');
+    return ['sent' => $sent, 'failed' => $failed, 'total' => count($rows)];
+}
+
+function channel_available_room_types(string $from, string $to, int $guests = 1): array
+{
+    $out = [];
+    foreach (room_types_all(true) as $type) {
+        if ((int)$type['capacity_adults'] < $guests) {
+            continue;
+        }
+        $free = free_rooms_for_type((int)$type['id'], $from, $to);
+        if (!$free) {
+            continue;
+        }
+        $out[] = [
+            'room_type_id' => (int)$type['id'],
+            'code'         => (string)$type['code'],
+            'name'         => (string)$type['name'],
+            'free_rooms'   => count($free),
+            'price_total'  => stay_total((int)$type['id'], $from, $to),
+            'capacity'     => (int)$type['capacity_adults'],
+        ];
+    }
+    return $out;
+}
