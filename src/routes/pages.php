@@ -482,6 +482,12 @@ function page_rooms(): void
         'amenityBadges' => array_reduce(array_map(static fn(array $t): array => [(int)$t['id'], amenities_for_type((int)$t['id'])], $types),
             static function (array $acc, array $pair): array { $acc[$pair[0]] = $pair[1]; return $acc; }, []),
         'amenityIcons' => amenity_icons(),
+        'amenityLocationIcons' => array_reduce(
+            db()->query('SELECT amenity_id, location_id, icon_file FROM amenity_location_icons')->fetchAll(),
+            static function (array $acc, array $row): array {
+                $acc[(int)$row['amenity_id']][(int)$row['location_id']] = (string)$row['icon_file'];
+                return $acc;
+            }, []),
         'locations' => locations_all(),
         'directions' => directions_all(),
     ]);

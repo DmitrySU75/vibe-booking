@@ -39,7 +39,7 @@
         if (rv) {
             params.push('rv=' + encodeURIComponent(rv));
         }
-        ['in', 'out', 'guests', 'object', 'room'].forEach(function (key) {
+        ['in', 'out', 'guests', 'object', 'room', 'location', 'accent', 'bg', 'ink', 'transparent'].forEach(function (key) {
             var value = script.getAttribute('data-' + key);
             if (value) {
                 params.push(key + '=' + encodeURIComponent(value));
@@ -60,6 +60,10 @@
     frame.style.border = '0';
     frame.style.display = 'block';
     frame.setAttribute('allowtransparency', 'true');
+    if (script.getAttribute('data-transparent') === '1') {
+        frame.style.background = 'transparent';
+        frame.style.colorScheme = 'normal';
+    }
     target.appendChild(frame);
 
     var expectedOrigin = base.replace(/^https?:\/\//, '').split('/')[0];

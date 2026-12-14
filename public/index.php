@@ -80,6 +80,12 @@ if (str_starts_with($path, '/assets/')) {
     exit;
 }
 
+// Загруженные иконки удобств — публичная статика из storage/amenities.
+if (preg_match('#^/amenity-icon/([a-zA-Z0-9_\-]+\.(?:svg|png|webp|jpg))$#', $path, $m) && $method === 'GET') {
+    amenity_serve_icon($m[1]);
+    return;
+}
+
 // Установщик обслуживается напрямую, пока система не настроена.
 if ($path === '/install.php') {
     $installer = dirname(__DIR__) . '/install.php';
@@ -402,6 +408,12 @@ function dispatch(string $method, string $path): void
         require_perm('rooms.edit');
         csrf_check();
         action_amenity_toggle();
+        return;
+    }
+    if ($path === '/amenities/icon' && $method === 'POST') {
+        require_perm('settings.manage');
+        csrf_check();
+        action_amenity_icon();
         return;
     }
     if ($path === '/objects/save' && $method === 'POST') {

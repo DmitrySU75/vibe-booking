@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($hotel['name'] ?? $GLOBALS['APP_CONFIG']['app_name']) ?></title>
 <link rel="icon" href="/_gw/icon">
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/assets/app.css?v=<?= is_file(dirname(__DIR__, 2) . '/public/assets/app.css') ? (string)filemtime(dirname(__DIR__, 2) . '/public/assets/app.css') : '1' ?>">
 </head>
 <body class="site">
 <header class="site-head">

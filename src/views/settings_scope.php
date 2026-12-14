@@ -100,8 +100,19 @@
             <label class="check"><input type="checkbox" name="embed_enabled" value="1" <?= !empty($values['embed']['enabled']) ? 'checked' : '' ?>> блок включён</label>
             <label>Заголовок<input name="embed_title" value="<?= e((string)($values['embed']['title'] ?? '')) ?>" maxlength="120"></label>
             <label>Домены, где разрешён блок<input name="embed_domains" value="<?= e((string)($values['embed']['domains'] ?? '')) ?>" maxlength="500" placeholder="site.ru, www.site.ru"></label>
+            <div class="form-grid">
+                <label>Цвет кнопок и акцентов<input name="embed_accent" value="<?= e((string)($values['embed']['accent'] ?? '')) ?>" maxlength="7" placeholder="#b9522b"></label>
+                <label>Цвет фона модуля<input name="embed_bg" value="<?= e((string)($values['embed']['bg'] ?? '')) ?>" maxlength="7" placeholder="#fffdf8"></label>
+                <label>Цвет текста<input name="embed_ink" value="<?= e((string)($values['embed']['ink'] ?? '')) ?>" maxlength="7" placeholder="#1b1917"></label>
+            </div>
+            <label class="check"><input type="checkbox" name="embed_transparent" value="1" <?= !empty($values['embed']['transparent']) ? 'checked' : '' ?>> Прозрачный фон (модуль сливается с фоном сайта)</label>
+            <p class="muted small">Цвета в формате #RRGGBB; пусто — цвета по умолчанию. У каждой локации может быть своя тема и свои иконки удобств.</p>
             <button class="btn" type="submit">Сохранить блок</button>
         </form>
+        <p class="muted small" style="margin-top:10px">Код для сайта этой локации:</p>
+        <pre class="box small">&lt;div id="avs-booking"&gt;&lt;/div&gt;
+&lt;script src="<?= e((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http') . '://' . (string)($_SERVER['HTTP_HOST'] ?? 'ваш-домен')) ?>/embed.js"
+        data-location="<?= (int)$ctx['location_id'] ?>"<?= !empty($values['embed']['transparent']) ? ' data-transparent="1"' : '' ?> defer&gt;&lt;/script&gt;</pre>
     </section>
 
     <section class="card">

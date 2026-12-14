@@ -72,5 +72,72 @@ type_amenities_set($typeId, []);
 $txtEmpty = (string)$pdo->query("SELECT amenities FROM room_types WHERE id = " . $typeId)->fetchColumn();
 check('очистка удобств обнуляет строку', type_amenity_ids($typeId) === [] && $txtEmpty === '');
 
-echo PHP_EOL, 'Проверок: 12, ошибок: ', $failures, PHP_EOL;
+echo "Загрузка иконок и санитайзер SVG\n";
+$evilSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" onload="alert(1)">'
+    . '<script>alert(2)</script><a xlink:href="javascript:alert(3)">x</a><circle cx="12" cy="12" r="8" fill="none" stroke="#000"/>'
+    . '<image href="https://evil.example/x.png"/></svg>';
+$clean = amenity_sanitize_svg($evilSvg);
+check('script вырезан из SVG', !str_contains($clean, '<script'));
+check('onload вырезан из SVG', !str_contains($clean, 'onload'));
+check('javascript: ссылка вырезана', !str_contains($clean, 'javascript:'));
+check('внешняя картинка вырезана', !str_contains($clean, '<image'));
+check('графика сохранена', str_contains($clean, '<circle'));
+
+$dir = amenity_icons_dir();
+$tmpSvg = $dir . '/upload_test.svg';
+file_put_contents($tmpSvg, $evilSvg);
+$fname = amenity_store_icon_file(['error' => UPLOAD_ERR_OK, 'tmp_name' => $tmpSvg, 'size' => filesize($tmpSvg), 'name' => 'evil.svg'], $customId);
+check('файл сохранён в storage/amenities', amenity_icon_path($fname) !== null);
+check('сохранённый SVG санитизирован', !str_contains((string)file_get_contents(amenity_icon_path($fname)), '<script'));
+
+$tmpBad = $dir . '/fake.png';
+file_put_contents($tmpBad, 'not an image');
+$badRejected = false;
+try {
+    amenity_store_icon_file(['error' => UPLOAD_ERR_OK, 'tmp_name' => $tmpBad, 'size' => 12, 'name' => 'fake.png'], $customId);
+} catch (InvalidArgumentException $e) {
+    $badRejected = true;
+}
+check('поддельный PNG отклонён', $badRejected);
+
+echo "Иконки по локациям\n";
+$pdo->exec("INSERT INTO locations (name, code, sort, active) VALUES ('Локация А','la',10,1),('Локация Б','lb',10,1)");
+$locA = (int)$pdo->query("SELECT id FROM locations WHERE code='la'")->fetchColumn();
+$locB = (int)$pdo->query("SELECT id FROM locations WHERE code='lb'")->fetchColumn();
+$pdo->exec("INSERT INTO objects (name, address, location_id, active) VALUES ('Объект А','',$locA,1)");
+$objA = (int)$pdo->lastInsertId();
+$pdo->exec("INSERT INTO room_types (object_id, name, base_price, min_stay) VALUES ($objA,'Тип А',1000,1)");
+$typeA = (int)$pdo->lastInsertId();
+
+$localAmenity = amenity_save(0, ['location_id' => $locA, 'name' => 'Беседка А', 'icon' => 'terrace', 'active' => 1]);
+$pickerA = array_column(amenities_for_picker($locA), 'name');
+$pickerB = array_column(amenities_for_picker($locB), 'name');
+check('локальное удобство видно в своей локации', in_array('Беседка А', $pickerA, true));
+check('локальное удобство скрыто в чужой локации', !in_array('Беседка А', $pickerB, true));
+check('общее удобство видно в обеих', in_array('Wi-Fi', $pickerA, true) && in_array('Wi-Fi', $pickerB, true));
+
+type_amenities_set($typeA, [$wifiId]);
+amenity_default_icon_set($wifiId, $fname);
+$forA = amenities_for_type($typeA);
+check('без переопределения берётся иконка по умолчанию', ($forA[0]['icon_file'] ?? '') === $fname);
+
+$tmpSvg2 = $dir . '/upload_loc.svg';
+file_put_contents($tmpSvg2, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20"/></svg>');
+$locFile = amenity_store_icon_file(['error' => UPLOAD_ERR_OK, 'tmp_name' => $tmpSvg2, 'size' => filesize($tmpSvg2), 'name' => 'loc.svg'], $wifiId, $locA);
+amenity_location_icon_set($wifiId, $locA, $locFile);
+$forA = amenities_for_type($typeA);
+check('для локации А берётся её иконка', ($forA[0]['icon_file'] ?? '') === $locFile);
+check('в img-теге выводится файл иконки', str_contains(amenity_icon_html($forA[0]), '/amenity-icon/' . $locFile));
+
+amenity_location_icon_set($wifiId, $locA, '');
+$forA = amenities_for_type($typeA);
+check('сброс возвращает иконку по умолчанию', ($forA[0]['icon_file'] ?? '') === $fname);
+
+amenity_location_icon_set($wifiId, $locA, '');
+amenity_default_icon_set($wifiId, '');
+amenity_remove_icon_file($fname);
+amenity_remove_icon_file($locFile);
+check('файлы иконок удалены при сбросе', amenity_icon_path($fname) === null && amenity_icon_path($locFile) === null);
+
+echo PHP_EOL, 'Проверок: 27, ошибок: ', $failures, PHP_EOL;
 exit($failures > 0 ? 1 : 0);

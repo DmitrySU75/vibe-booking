@@ -4,20 +4,21 @@ $typeLoc = [];
 foreach ($objects as $o) {
     $typeLoc[(int)$o['id']] = (int)($o['location_id'] ?? 0);
 }
-$amenityPicker = static function (array $chosen = []) use ($amenities): void {
+$amenityPicker = static function (array $chosen = [], ?int $locationId = null): void {
+    $items = amenities_for_picker($locationId, $chosen);
     ?>
     <fieldset class="box">
         <legend>Удобства</legend>
-        <?php if (!$amenities): ?>
+        <?php if (!$items): ?>
             <p class="muted small">Справочник пуст — добавьте удобства в блоке «Справочник удобств» ниже.</p>
         <?php else: ?>
             <div class="amenity-picker">
-                <?php foreach ($amenities as $a): ?>
-                    <?php if (!(int)$a['active'] && !in_array((int)$a['id'], $chosen, true)) continue; ?>
+                <?php foreach ($items as $a): ?>
                     <label class="amenity-option" title="<?= e((string)($a['description'] ?? '')) ?>">
                         <input type="checkbox" name="amenities[]" value="<?= (int)$a['id'] ?>" <?= in_array((int)$a['id'], $chosen, true) ? 'checked' : '' ?>>
-                        <?= amenity_icon((string)$a['icon']) ?>
+                        <?= amenity_icon_html($a) ?>
                         <span><?= e((string)$a['name']) ?></span>
+                        <?php if (!empty($a['location_name'])): ?><span class="muted small">· <?= e($a['location_name']) ?></span><?php endif; ?>
                     </label>
                 <?php endforeach; ?>
             </div>
@@ -100,7 +101,7 @@ $amenityPicker = static function (array $chosen = []) use ($amenities): void {
                             <label>Размер предоплаты<input name="prepay_value" value="<?= e((string)(float)$t['prepay_value']) ?>"></label>
                             <label>Взрослых<input name="capacity_adults" value="<?= (int)$t['capacity_adults'] ?>"></label>
                             <label>Детей<input name="capacity_children" value="<?= (int)$t['capacity_children'] ?>"></label>
-                            <?php $amenityPicker((array)($typeAmenities[(int)$t['id']] ?? [])); ?>
+                            <?php $amenityPicker((array)($typeAmenities[(int)$t['id']] ?? []), (int)($typeLoc[(int)$t['object_id']] ?? 0)); ?>
                             <label>Описание<textarea name="description" rows="2"><?= e((string)$t['description']) ?></textarea></label>
                             <input type="hidden" name="sort" value="<?= (int)$t['sort'] ?>">
                             <input type="hidden" name="active" value="<?= (int)$t['active'] ?>">
@@ -153,7 +154,7 @@ $amenityPicker = static function (array $chosen = []) use ($amenities): void {
                     </label>
                     <label>Размер предоплаты<input name="prepay_value" value="30"></label>
                 </div>
-                <?php $amenityPicker(); ?>
+                <?php $amenityPicker([], $locationSel ?? null); ?>
                 <label>Описание<textarea name="description" rows="2"></textarea></label>
                 <input type="hidden" name="active" value="1">
                 <div class="actions">
@@ -404,34 +405,46 @@ $amenityPicker = static function (array $chosen = []) use ($amenities): void {
 </section>
 
 <?php if (can('rooms.edit')): ?>
+<?php $canUploadIcons = can('settings.manage'); ?>
 <div class="accordion">
     <details class="accordion-item">
         <summary class="accordion-head">Справочник удобств (<?= count($amenities) ?>)</summary>
         <div class="accordion-body">
-            <p class="muted small">Удобства из справочника отмечаются галочками в карточке категории и показываются значками
-                в номерном фонде и на публичной странице бронирования.</p>
+            <p class="muted small">Общие удобства доступны всем размещениям; локальные — только выбранной локации.
+                Иконки выводятся в фонде, на странице /book и в модуле бронирования на сайте.
+                <?php if (!$canUploadIcons): ?>Загрузка своих файлов иконок доступна разработчику.<?php endif; ?></p>
             <table class="tbl">
-                <thead><tr><th>Значок</th><th>Название</th><th>Описание</th><th>Порядок</th><th>В справочнике</th><th></th></tr></thead>
+                <thead><tr><th>Значок</th><th>Название</th><th>Область</th><th>Описание</th><th>Порядок</th><th>Статус</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($amenities as $a): ?>
+                    <?php $aid = (int)$a['id']; $locOverrides = (array)($amenityLocationIcons[$aid] ?? []); ?>
                     <tr>
-                        <td><?= amenity_icon((string)$a['icon']) ?></td>
+                        <td><?= amenity_icon_html($a, 20) ?></td>
                         <td><b><?= e((string)$a['name']) ?></b></td>
+                        <td><?= !empty($a['location_name']) ? e($a['location_name']) : '<span class="muted">Общие</span>' ?></td>
                         <td class="muted"><?= e((string)$a['description']) ?></td>
                         <td><?= (int)$a['sort'] ?></td>
                         <td><?= (int)$a['active'] ? 'да' : 'выключено' ?></td>
                         <td>
                             <details>
                                 <summary class="link">Изменить</summary>
-                                <form class="stack box" method="post" action="/amenities/save" style="min-width:320px">
+                                <form class="stack box" method="post" action="/amenities/save" enctype="multipart/form-data" style="min-width:320px">
                                     <?= csrf_field() ?>
-                                    <input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
+                                    <input type="hidden" name="id" value="<?= $aid ?>">
                                     <label>Название<input name="name" value="<?= e((string)$a['name']) ?>" required maxlength="80"></label>
+                                    <label>Локация
+                                        <select name="location_id">
+                                            <option value="0">Общие (все размещения)</option>
+                                            <?php foreach ($locations as $loc): ?>
+                                                <option value="<?= (int)$loc['id'] ?>" <?= (int)($a['location_id'] ?? 0) === (int)$loc['id'] ? 'selected' : '' ?>><?= e($loc['name']) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </label>
                                     <label>Описание<input name="description" value="<?= e((string)$a['description']) ?>" maxlength="255"></label>
                                     <label>Порядок<input name="sort" type="number" value="<?= (int)$a['sort'] ?>"></label>
                                     <label class="check"><input type="checkbox" name="active" value="1" <?= (int)$a['active'] ? 'checked' : '' ?>> Активно</label>
                                     <fieldset class="box">
-                                        <legend>Иконка</legend>
+                                        <legend>Запасная встроенная иконка</legend>
                                         <div class="icon-picker">
                                             <?php foreach (array_keys($amenityIcons) as $iconCode): ?>
                                                 <label class="icon-option" title="<?= e($iconCode) ?>">
@@ -441,8 +454,51 @@ $amenityPicker = static function (array $chosen = []) use ($amenities): void {
                                             <?php endforeach; ?>
                                         </div>
                                     </fieldset>
+                                    <?php if ($canUploadIcons): ?>
+                                        <label>Загруженная иконка по умолчанию (SVG, PNG, WebP, JPG до 512 КБ)
+                                            <input type="file" name="icon_file" accept=".svg,.png,.webp,.jpg,image/svg+xml,image/png,image/webp,image/jpeg">
+                                        </label>
+                                    <?php endif; ?>
                                     <button class="btn btn-sm" type="submit">Сохранить</button>
                                 </form>
+                                <?php if ($canUploadIcons): ?>
+                                    <div class="box" style="margin-top:8px;min-width:320px">
+                                        <b class="small">Иконки по локациям</b>
+                                        <p class="muted small">Если для локации не загружена своя — используется иконка по умолчанию.</p>
+                                        <?php foreach ($locations as $loc): ?>
+                                            <?php $lid = (int)$loc['id']; $ovr = (string)($locOverrides[$lid] ?? ''); ?>
+                                            <div class="row" style="align-items:center;margin-bottom:6px">
+                                                <?= amenity_icon_html(['icon_file' => $ovr !== '' ? $ovr : (string)$a['icon_file'], 'icon' => (string)$a['icon']], 18) ?>
+                                                <span class="small" style="min-width:90px"><?= e($loc['name']) ?></span>
+                                                <form class="row" method="post" action="/amenities/icon" enctype="multipart/form-data">
+                                                    <?= csrf_field() ?>
+                                                    <input type="hidden" name="amenity_id" value="<?= $aid ?>">
+                                                    <input type="hidden" name="location_id" value="<?= $lid ?>">
+                                                    <input type="file" name="icon_file" accept=".svg,.png,.webp,.jpg" required style="max-width:180px">
+                                                    <button class="btn btn-sm btn-ghost" type="submit">Загрузить</button>
+                                                </form>
+                                                <?php if ($ovr !== ''): ?>
+                                                    <form method="post" action="/amenities/icon" class="inline">
+                                                        <?= csrf_field() ?>
+                                                        <input type="hidden" name="amenity_id" value="<?= $aid ?>">
+                                                        <input type="hidden" name="location_id" value="<?= $lid ?>">
+                                                        <input type="hidden" name="reset" value="1">
+                                                        <button class="link small" type="submit">Сбросить</button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </div>
+                                        <?php endforeach; ?>
+                                        <?php if (!empty($a['icon_file'])): ?>
+                                            <form method="post" action="/amenities/icon" class="inline">
+                                                <?= csrf_field() ?>
+                                                <input type="hidden" name="amenity_id" value="<?= $aid ?>">
+                                                <input type="hidden" name="location_id" value="0">
+                                                <input type="hidden" name="reset" value="1">
+                                                <button class="link small" type="submit">Убрать загруженную иконку по умолчанию</button>
+                                            </form>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
                             </details>
                         </td>
                     </tr>
@@ -451,16 +507,24 @@ $amenityPicker = static function (array $chosen = []) use ($amenities): void {
             </table>
 
             <h3>Новое удобство</h3>
-            <form class="stack" method="post" action="/amenities/save">
+            <form class="stack" method="post" action="/amenities/save" enctype="multipart/form-data">
                 <?= csrf_field() ?>
                 <div class="form-grid">
                     <label>Название<input name="name" required maxlength="80" placeholder="Например, Сауна"></label>
+                    <label>Локация
+                        <select name="location_id">
+                            <option value="0">Общие (все размещения)</option>
+                            <?php foreach ($locations as $loc): ?>
+                                <option value="<?= (int)$loc['id'] ?>"><?= e($loc['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
                     <label>Описание<input name="description" maxlength="255" placeholder="Что получает гость"></label>
                     <label>Порядок<input name="sort" type="number" value="100"></label>
                 </div>
                 <input type="hidden" name="active" value="1">
                 <fieldset class="box">
-                    <legend>Иконка</legend>
+                    <legend>Запасная встроенная иконка</legend>
                     <div class="icon-picker">
                         <?php foreach (array_keys($amenityIcons) as $iconCode): ?>
                             <label class="icon-option" title="<?= e($iconCode) ?>">
@@ -470,6 +534,11 @@ $amenityPicker = static function (array $chosen = []) use ($amenities): void {
                         <?php endforeach; ?>
                     </div>
                 </fieldset>
+                <?php if ($canUploadIcons): ?>
+                    <label>Файл иконки (необязательно — SVG, PNG, WebP, JPG до 512 КБ)
+                        <input type="file" name="icon_file" accept=".svg,.png,.webp,.jpg,image/svg+xml,image/png,image/webp,image/jpeg">
+                    </label>
+                <?php endif; ?>
                 <div class="actions"><button class="btn" type="submit">Добавить удобство</button></div>
             </form>
         </div>

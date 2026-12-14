@@ -177,10 +177,17 @@ function action_settings_scope_save(): void
         $payload = ['webhook' => $webhook, 'counter' => mb_substr(post('roistat_counter'), 0, 60)];
     } elseif ($section === 'embed') {
         $key = 'embed';
+        $accent = embed_hex_color(post('embed_accent'));
+        $bg = embed_hex_color(post('embed_bg'));
+        $ink = embed_hex_color(post('embed_ink'));
         $payload = [
             'enabled' => post('embed_enabled') === '1',
             'title' => mb_substr(post('embed_title'), 0, 120),
             'domains' => mb_substr(post('embed_domains'), 0, 500),
+            'accent' => $accent,
+            'bg' => $bg,
+            'ink' => $ink,
+            'transparent' => post('embed_transparent') === '1',
         ];
     } elseif ($section === 'hotel') {
         $key = 'hotel_titles';

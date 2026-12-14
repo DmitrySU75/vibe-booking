@@ -459,22 +459,62 @@ function action_amenity_save(): void
 {
     $id = post_int('id');
     try {
-        amenity_save($id, [
+        $savedId = amenity_save($id, [
+            'location_id' => post_int('location_id') ?: null,
             'name'        => post('name'),
             'icon'        => post('icon', 'star'),
             'description' => post('description'),
             'sort'        => post_int('sort', 100),
             'active'      => post('active') === '1',
         ]);
+        if (can('settings.manage') && !empty($_FILES['icon_file']['name'])) {
+            $file = amenity_store_icon_file($_FILES['icon_file'], $savedId);
+            amenity_default_icon_set($savedId, $file);
+        }
         audit_write([
             'scope'     => 'amenity',
             'action'    => $id > 0 ? 'update' : 'create',
-            'entity_id' => $id,
+            'entity_id' => $savedId,
             'new_value' => post('name'),
         ]);
         flash('success', $id > 0 ? 'Удобство обновлено.' : 'Удобство добавлено в справочник.');
     } catch (Throwable $e) {
         flash('error', $e instanceof InvalidArgumentException ? $e->getMessage() : 'Не удалось сохранить удобство.');
+    }
+    redirect('/rooms');
+}
+
+/**
+ * Загрузка или сброс иконки удобства: общей (location_id=0) или для локации.
+ * Доступно только разработчику (право settings.manage).
+ */
+function action_amenity_icon(): void
+{
+    $amenityId = post_int('amenity_id');
+    $locationId = post_int('location_id');
+    if (amenity_get($amenityId) === null) {
+        flash('error', 'Удобство не найдено.');
+        redirect('/rooms');
+    }
+    try {
+        if (post('reset') === '1') {
+            if ($locationId > 0) {
+                amenity_location_icon_set($amenityId, $locationId, '');
+            } else {
+                amenity_default_icon_set($amenityId, '');
+            }
+            flash('success', 'Иконка сброшена на встроенную.');
+        } else {
+            $file = amenity_store_icon_file($_FILES['icon_file'] ?? [], $amenityId, $locationId ?: null);
+            if ($locationId > 0) {
+                amenity_location_icon_set($amenityId, $locationId, $file);
+            } else {
+                amenity_default_icon_set($amenityId, $file);
+            }
+            flash('success', 'Иконка загружена.');
+        }
+    } catch (Throwable $e) {
+        flash('error', $e instanceof InvalidArgumentException ? $e->getMessage() : 'Не удалось сохранить иконку.');
     }
     redirect('/rooms');
 }

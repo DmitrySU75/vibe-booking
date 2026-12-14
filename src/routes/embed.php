@@ -77,9 +77,71 @@ function embed_visit(): string
     return mb_substr($rv, 0, 64);
 }
 
-function embed_shell(string $title, string $body, string $extraScript = ''): void
+function embed_hex_color(string $value): string
+{
+    $value = trim($value);
+    return preg_match('/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/', $value) ? $value : '';
+}
+
+/**
+ * Тема виджета под стиль сайта: настройки локации (embed.theme) +
+ * необязательные переопределения в URL (accent, bg, ink, transparent).
+ */
+function embed_theme(int $locationId = 0): array
+{
+    $theme = ['accent' => '#b9522b', 'bg' => '#fffdf8', 'ink' => '#1b1917', 'transparent' => false];
+    $saved = null;
+    if ($locationId > 0 && function_exists('setting_value_at')) {
+        $saved = setting_value_at('location', $locationId, 'embed');
+    }
+    if ($saved === null || $saved === '') {
+        $saved = (string)setting_get('embed', '');
+    }
+    $cfg = json_decode((string)$saved, true);
+    if (is_array($cfg)) {
+        foreach (['accent', 'bg', 'ink'] as $k) {
+            $c = embed_hex_color((string)($cfg[$k] ?? ''));
+            if ($c !== '') {
+                $theme[$k] = $c;
+            }
+        }
+        $theme['transparent'] = !empty($cfg['transparent']);
+    }
+    foreach (['accent', 'bg', 'ink'] as $k) {
+        $c = embed_hex_color((string)($_REQUEST[$k] ?? ''));
+        if ($c !== '') {
+            $theme[$k] = $c;
+        }
+    }
+    if (isset($_REQUEST['transparent'])) {
+        $theme['transparent'] = in_array((string)$_REQUEST['transparent'], ['1', 'true', 'yes'], true);
+    }
+    return $theme;
+}
+
+/** Скрытые поля, сохраняющие тему и локацию при переходах внутри виджета. */
+function embed_theme_fields(int $locationId = 0): string
+{
+    $out = '';
+    if ($locationId > 0) {
+        $out .= '<input type="hidden" name="location" value="' . $locationId . '">';
+    }
+    foreach (['accent', 'bg', 'ink', 'transparent'] as $k) {
+        $v = (string)($_REQUEST[$k] ?? '');
+        if ($v !== '') {
+            $out .= '<input type="hidden" name="' . $k . '" value="' . e($v) . '">';
+        }
+    }
+    return $out;
+}
+
+function embed_shell(string $title, string $body, string $extraScript = '', ?array $theme = null, int $locationId = 0): void
 {
     $hotel = hotel_info();
+    $theme = $theme ?? embed_theme($locationId);
+    $accent = embed_hex_color((string)$theme['accent']) ?: '#b9522b';
+    $bg = !empty($theme['transparent']) ? 'transparent' : (embed_hex_color((string)$theme['bg']) ?: '#fffdf8');
+    $ink = embed_hex_color((string)$theme['ink']) ?: '#1b1917';
     header('Content-Type: text/html; charset=utf-8');
     ?>
 <!doctype html>
@@ -90,22 +152,26 @@ function embed_shell(string $title, string $body, string $extraScript = ''): voi
 <title><?= e($title) ?></title>
 <base target="_blank">
 <style>
-:root{--paper:#fffdf8;--ink:#1b1917;--soft:#4a4540;--mute:#8a8279;--line:rgba(27,25,23,.12);--clay:#b9522b;--sage:#5f7355}
+:root{--paper:<?= e($bg) ?>;--ink:<?= e($ink) ?>;--soft:#4a4540;--mute:#8a8279;--line:rgba(127,127,127,.22);--clay:<?= e($accent) ?>;--sage:#5f7355}
 *{box-sizing:border-box}
+html{background:transparent}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Segoe UI",Arial,sans-serif}
 .wrap{padding:14px}
 h1{font:600 20px/1.2 "Palatino Linotype",Palatino,Georgia,serif;margin:0 0 4px}
 .muted{color:var(--mute);font-size:12.5px}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 label{display:block;font-size:12.5px;color:var(--soft);margin-bottom:10px}
-input,select{display:block;width:100%;margin-top:4px;padding:9px 10px;border:1px solid rgba(27,25,23,.22);border-radius:7px;font:14px "Segoe UI",Arial,sans-serif;background:#fff}
+input,select{display:block;width:100%;margin-top:4px;padding:9px 10px;border:1px solid rgba(127,127,127,.35);border-radius:7px;font:14px "Segoe UI",Arial,sans-serif;background:#fff;color:#1b1917}
 .btn{display:block;width:100%;background:var(--ink);color:#fff;border:0;border-radius:7px;padding:11px 16px;font:14px "Segoe UI",Arial,sans-serif;cursor:pointer}
-.btn:hover{background:#2c2823}
+.btn:hover{opacity:.92}
 .card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px}
 .card h3{font:600 15px/1.3 "Palatino Linotype",Palatino,Georgia,serif;margin:0 0 4px}
 .price{font-family:ui-monospace,Consolas,monospace;font-weight:600}
 .flash{border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:13px;background:#f7e4e0;color:#7d2618}
 .flash.ok{background:#e3eade;color:#34452c}
+.amenity-badges{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 6px}
+.amenity-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:6px;background:rgba(127,127,127,.09);font-size:12px;line-height:1.4;color:var(--ink)}
+.amenity-ico{width:15px;height:15px;flex-shrink:0}
 </style>
 </head>
 <body>
@@ -155,8 +221,20 @@ function page_embed_book(): void
     $guests = max(1, min(8, q_int('guests', 2)));
     $rv = embed_visit();
     $searched = q('in') !== '' && q('out') !== '';
+    $locationId = q_int('location') ?: q_int('object');
+    $theme = embed_theme($locationId);
 
     $types = $searched ? channel_available_room_types($dateIn, $dateOut, $guests) : [];
+    if ($locationId > 0 && $types) {
+        $objLoc = [];
+        foreach (objects_all() as $o) {
+            $objLoc[(int)$o['id']] = (int)($o['location_id'] ?? 0);
+        }
+        $types = array_values(array_filter($types, static function (array $t) use ($objLoc, $locationId): bool {
+            $row = room_type_get((int)$t['room_type_id']);
+            return $row !== null && ($objLoc[(int)$row['object_id']] ?? 0) === $locationId;
+        }));
+    }
     $nights = max(1, nights_between($dateIn, $dateOut));
 
     $body = '';
@@ -175,6 +253,7 @@ function page_embed_book(): void
     }
     $body .= '</select></label>'
         . '<input type="hidden" name="rv" value="' . e($rv) . '">'
+        . embed_theme_fields($locationId)
         . '<button class="btn" type="submit">Показать свободные номера</button>'
         . '</form>';
 
@@ -192,6 +271,7 @@ function page_embed_book(): void
             . '<input type="hidden" name="date_in" value="' . e($dateIn) . '">'
             . '<input type="hidden" name="date_out" value="' . e($dateOut) . '">'
             . '<input type="hidden" name="guests" value="' . $guests . '">'
+            . embed_theme_fields($locationId)
             . '<h3>' . e((string)$type['name']) . '</h3>'
             . amenities_badges_html(amenities_for_type($typeId))
             . '<p class="muted">Свободно: ' . (int)$type['free_rooms'] . ' · до ' . (int)$type['capacity'] . ' гостей</p>'
@@ -204,7 +284,7 @@ function page_embed_book(): void
             . '</form>';
     }
 
-    embed_shell('Бронирование', $body);
+    embed_shell('Бронирование', $body, '', $theme, $locationId);
 }
 
 /**
@@ -226,6 +306,9 @@ function embed_room_page(int $roomId): void
     $isHourly = (int)$room['hourly_enabled'] === 1;
     $type = room_type_get((int)$room['room_type_id']) ?? [];
     $maxGuests = max(1, (int)($room['capacity_adults'] ?? 2));
+    $objRow = !empty($type['object_id']) ? object_get((int)$type['object_id']) : null;
+    $locationId = (int)($objRow['location_id'] ?? 0);
+    $theme = embed_theme($locationId);
 
     if ($isHourly) {
         $timeFrom = valid_time(q('from')) ?? (string)$room['hourly_from'];
@@ -250,6 +333,7 @@ function embed_room_page(int $roomId): void
     $body .= '<form method="get" action="/embed/book" class="card">'
         . '<input type="hidden" name="room" value="' . $roomId . '">'
         . '<input type="hidden" name="rv" value="' . e($rv) . '">'
+        . embed_theme_fields($locationId)
         . '<div class="row">'
         . '<label>' . ($isHourly ? 'Дата' : 'Заезд') . '<input type="date" name="in" value="' . e($dateIn) . '" required></label>'
         . ($isHourly ? '<label>Гостей<select name="guests">' : '<label>Выезд<input type="date" name="out" value="' . e($dateOut) . '" required></label>')
@@ -277,6 +361,7 @@ function embed_room_page(int $roomId): void
         . '<input type="hidden" name="time_from" value="' . e($timeFrom) . '">'
         . '<input type="hidden" name="time_to" value="' . e($timeTo) . '">'
         . '<input type="hidden" name="guests" value="' . $guests . '">'
+        . embed_theme_fields($locationId)
         . '<p class="muted">' . e(dd($dateIn))
         . ($isHourly ? ', ' . e($timeFrom) . '–' . e($timeTo) : ' → ' . e(dd($dateOut)) . ' · заезд с ' . e($timeFrom) . ', выезд до ' . e($timeTo))
         . '</p>'
@@ -288,7 +373,7 @@ function embed_room_page(int $roomId): void
         . '<button class="btn" type="submit">Забронировать этот номер</button>'
         . '</form>';
 
-    embed_shell('Бронирование номера ' . (string)$room['name'], $body);
+    embed_shell('Бронирование номера ' . (string)$room['name'], $body, '', $theme, $locationId);
 }
 
 function embed_guest_options(int $selected, int $max): string

@@ -67,8 +67,10 @@ return [
     "CREATE TABLE IF NOT EXISTS amenities (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         code VARCHAR(40) NOT NULL UNIQUE,
+        location_id INT UNSIGNED NULL,
         name VARCHAR(80) NOT NULL,
         icon VARCHAR(32) NOT NULL DEFAULT 'star',
+        icon_file VARCHAR(120) NOT NULL DEFAULT '',
         description VARCHAR(255) NOT NULL DEFAULT '',
         sort INT NOT NULL DEFAULT 100,
         active TINYINT(1) NOT NULL DEFAULT 1
@@ -492,6 +494,15 @@ return [
         code VARCHAR(32) NOT NULL DEFAULT '',
         sort INT NOT NULL DEFAULT 100,
         active TINYINT(1) NOT NULL DEFAULT 1
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS amenity_location_icons (
+        amenity_id INT UNSIGNED NOT NULL,
+        location_id INT UNSIGNED NOT NULL,
+        icon_file VARCHAR(120) NOT NULL DEFAULT '',
+        PRIMARY KEY (amenity_id, location_id),
+        CONSTRAINT fk_ali_amenity FOREIGN KEY (amenity_id) REFERENCES amenities(id) ON DELETE CASCADE,
+        CONSTRAINT fk_ali_location FOREIGN KEY (location_id) REFERENCES locations(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
     "CREATE TABLE IF NOT EXISTS directions (
