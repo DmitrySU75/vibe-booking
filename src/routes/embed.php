@@ -193,7 +193,7 @@ function page_embed_book(): void
             . '<input type="hidden" name="date_out" value="' . e($dateOut) . '">'
             . '<input type="hidden" name="guests" value="' . $guests . '">'
             . '<h3>' . e((string)$type['name']) . '</h3>'
-            . '<p class="muted">' . e((string)($row['amenities'] ?? '')) . '</p>'
+            . amenities_badges_html(amenities_for_type($typeId))
             . '<p class="muted">Свободно: ' . (int)$type['free_rooms'] . ' · до ' . (int)$type['capacity'] . ' гостей</p>'
             . '<p><span class="price">' . e(money((float)$type['price_total'])) . '</span>'
             . ' <span class="muted">за ' . $nights . ' ноч.</span></p>'
@@ -241,7 +241,7 @@ function embed_room_page(int $roomId): void
 
     $body = '<div class="card">'
         . '<h3>' . e((string)$room['name']) . ' · ' . e((string)($type['name'] ?? '')) . '</h3>'
-        . '<p class="muted">' . e((string)($type['amenities'] ?? '')) . '</p>'
+        . amenities_badges_html(amenities_for_type((int)$room['room_type_id']))
         . '<p class="muted">До ' . $maxGuests . ' гостей'
         . ($isHourly ? ' · окно ' . e((string)$room['hourly_from']) . '–' . e((string)$room['hourly_to']) : '')
         . '</p>'

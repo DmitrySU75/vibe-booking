@@ -476,6 +476,12 @@ function page_rooms(): void
         'services' => services_all(true),
         'typeServices' => array_reduce(array_map(static fn(array $t): array => [(int)$t['id'], type_services_ids((int)$t['id'])], $types),
             static function (array $acc, array $pair): array { $acc[$pair[0]] = $pair[1]; return $acc; }, []),
+        'amenities' => amenities_all(),
+        'typeAmenities' => array_reduce(array_map(static fn(array $t): array => [(int)$t['id'], type_amenity_ids((int)$t['id'])], $types),
+            static function (array $acc, array $pair): array { $acc[$pair[0]] = $pair[1]; return $acc; }, []),
+        'amenityBadges' => array_reduce(array_map(static fn(array $t): array => [(int)$t['id'], amenities_for_type((int)$t['id'])], $types),
+            static function (array $acc, array $pair): array { $acc[$pair[0]] = $pair[1]; return $acc; }, []),
+        'amenityIcons' => amenity_icons(),
         'locations' => locations_all(),
         'directions' => directions_all(),
     ]);
@@ -487,6 +493,10 @@ function page_rates(): void
     $objectLocation = [];
     foreach (objects_all() as $o) {
         $objectLocation[(int)$o['id']] = (int)($o['location_id'] ?? 0);
+    }
+    $typeLocations = [];
+    foreach (room_types_all() as $t) {
+        $typeLocations[(int)$t['id']] = (int)($objectLocation[(int)$t['object_id']] ?? 0);
     }
     $types = room_types_all(true);
     $stmt = db()->query('SELECT rp.*, t.name AS type_name, t.object_id AS type_object_id
@@ -531,6 +541,7 @@ function page_rates(): void
         'groups' => $groups,
         'globalPeriods' => $globalPeriods,
         'types' => $types,
+        'typeLocations' => $typeLocations,
         'locations' => $locations,
         'locationSel' => $locationSel,
     ]);

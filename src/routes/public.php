@@ -30,6 +30,7 @@ function public_booking_page(): void
             $row = room_type_get((int)$type['room_type_id']);
             $type['description'] = (string)($row['description'] ?? '');
             $type['amenities'] = (string)($row['amenities'] ?? '');
+            $type['amenity_list'] = amenities_for_type((int)$type['room_type_id']);
             $type['photo'] = '/assets/room-' . ((int)$type['room_type_id'] % 6) . '.jpg';
         }
         unset($type);

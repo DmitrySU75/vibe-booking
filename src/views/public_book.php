@@ -31,7 +31,7 @@
             <article class="room-card">
                 <div class="room-card-body">
                     <h3><?= e($t['name']) ?></h3>
-                    <p class="muted small"><?= e($t['amenities']) ?></p>
+                    <?= amenities_badges_html($t['amenity_list'] ?? []) ?>
                     <p><?= e(mb_substr($t['description'], 0, 140)) ?></p>
                     <p class="muted small">Свободно номеров: <?= (int)$t['free_rooms'] ?> · до <?= (int)$t['capacity'] ?> гостей</p>
                     <div class="room-card-foot">

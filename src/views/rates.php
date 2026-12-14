@@ -1,4 +1,5 @@
 <?php $active = 'rates'; ?>
+<?php $typeLoc = $typeLocations ?? []; ?>
 <header class="topbar">
     <div>
         <h1>Тарифы и сезоны</h1>
@@ -111,41 +112,49 @@
     </div>
 
     <?php if (can('rates.edit')): ?>
-    <section class="card">
-        <h2>Новый период</h2>
-        <form class="stack" method="post" action="/rates/save">
-            <?= csrf_field() ?>
-            <label>Название<input name="name" maxlength="120" placeholder="Высокий сезон"></label>
-            <label>Локация
-                <select name="location_id" data-scope="location">
-                    <?php foreach ($locations as $loc): ?>
-                        <option value="<?= (int)$loc['id'] ?>" <?= (int)($locationSel ?? 0) === (int)$loc['id'] ? 'selected' : '' ?>><?= e($loc['name']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <label>Категория
-                <select name="room_type_id">
-                    <option value="">Все категории выбранной локации</option>
-                    <?php foreach ($groups as $g): ?>
-                        <?php if (!$g['types']): continue; endif; ?>
-                        <optgroup label="<?= e($g['name']) ?>">
-                            <?php foreach ($g['types'] as $t): ?>
-                                <option value="<?= (int)$t['id'] ?>"><?= e($t['name']) ?> · <?= e(money((float)$t['base_price'])) ?></option>
+    <div class="accordion">
+        <details class="accordion-item" open>
+            <summary class="accordion-head">Новый период</summary>
+            <div class="accordion-body">
+                <form class="stack" method="post" action="/rates/save">
+                    <?= csrf_field() ?>
+                    <label>Название<input name="name" maxlength="120" placeholder="Высокий сезон"></label>
+                    <label>Локация
+                        <select name="location_id" data-scope="location" data-target="rate-room-type">
+                            <?php foreach ($locations as $loc): ?>
+                                <option value="<?= (int)$loc['id'] ?>" <?= (int)($locationSel ?? 0) === (int)$loc['id'] ? 'selected' : '' ?>><?= e($loc['name']) ?></option>
                             <?php endforeach; ?>
-                        </optgroup>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <p class="muted small">Период на категорию переопределяет период локации с тем же приоритетом.</p>
-            <div class="form-grid">
-                <label>С <input type="date" name="date_from" required></label>
-                <label>По <input type="date" name="date_to" required></label>
+                        </select>
+                    </label>
+                    <label>Категория
+                        <select name="room_type_id" id="rate-room-type">
+                            <option value="">Все категории выбранной локации</option>
+                            <?php foreach ($locations as $loc): ?>
+                                <?php
+                                $locTypes = array_filter($types, static fn(array $t): bool =>
+                                    (int)($typeLoc[(int)$t['object_id']] ?? 0) === (int)$loc['id']);
+                                if (!$locTypes) continue;
+                                ?>
+                                <optgroup label="<?= e($loc['name']) ?>" data-location="<?= (int)$loc['id'] ?>">
+                                    <?php foreach ($locTypes as $t): ?>
+                                        <option value="<?= (int)$t['id'] ?>" data-location="<?= (int)$loc['id'] ?>"><?= e($t['name']) ?> · <?= e(money((float)$t['base_price'])) ?></option>
+                                    <?php endforeach; ?>
+                                </optgroup>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <p class="muted small">Период на категорию переопределяет период локации с тем же приоритетом.</p>
+                    <div class="form-grid">
+                        <label>С <input type="date" name="date_from" required></label>
+                        <label>По <input type="date" name="date_to" required></label>
+                    </div>
+                    <label>Цена за ночь, ₽<input name="price" required></label>
+                    <label>Мин. ночей<input name="min_stay" value="1" min="1" max="30"></label>
+                    <label>Приоритет<input name="priority" value="20" min="0" max="100"></label>
+                    <button class="btn" type="submit">Сохранить тариф</button>
+                </form>
             </div>
-            <label>Цена за ночь, ₽<input name="price" required></label>
-            <label>Мин. ночей<input name="min_stay" value="1" min="1" max="30"></label>
-            <label>Приоритет<input name="priority" value="20" min="0" max="100"></label>
-            <button class="btn" type="submit">Сохранить тариф</button>
-        </form>
-    </section>
+        </details>
+    </div>
     <?php endif; ?>
 </div>

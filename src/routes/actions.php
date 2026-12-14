@@ -428,7 +428,7 @@ function action_room_type_save(): void
         post('prepay_required') === '1' ? 1 : 0,
         in_array(post('prepay_type'), ['PERCENT', 'FIXED'], true) ? post('prepay_type') : 'PERCENT',
         max(0, post_float('prepay_value')),
-        mb_substr(post('amenities'), 0, 255),
+        '', // текстовая строка удобств синхронизируется из справочника ниже
         mb_substr(post('description'), 0, 2000),
         post_int('sort', 100),
         post('active') === '1' ? 1 : 0,
@@ -447,9 +447,44 @@ function action_room_type_save(): void
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute($params);
         $id = (int)db()->lastInsertId();
     }
-    // Набор доступных услуг категории.
+    // Набор доступных услуг и удобств категории.
     type_services_set($id, array_map('intval', (array)($_POST['services'] ?? [])));
+    type_amenities_set($id, array_map('intval', (array)($_POST['amenities'] ?? [])));
     flash('success', 'Категория сохранена.');
+    redirect('/rooms');
+}
+
+/** Создание или правка записи справочника удобств. */
+function action_amenity_save(): void
+{
+    $id = post_int('id');
+    try {
+        amenity_save($id, [
+            'name'        => post('name'),
+            'icon'        => post('icon', 'star'),
+            'description' => post('description'),
+            'sort'        => post_int('sort', 100),
+            'active'      => post('active') === '1',
+        ]);
+        audit_write([
+            'scope'     => 'amenity',
+            'action'    => $id > 0 ? 'update' : 'create',
+            'entity_id' => $id,
+            'new_value' => post('name'),
+        ]);
+        flash('success', $id > 0 ? 'Удобство обновлено.' : 'Удобство добавлено в справочник.');
+    } catch (Throwable $e) {
+        flash('error', $e instanceof InvalidArgumentException ? $e->getMessage() : 'Не удалось сохранить удобство.');
+    }
+    redirect('/rooms');
+}
+
+/** Включить/выключить удобство в справочнике. */
+function action_amenity_toggle(): void
+{
+    $id = post_int('id');
+    db()->prepare('UPDATE amenities SET active = 1 - active WHERE id = ?')->execute([$id]);
+    flash('success', 'Удобство ' . ($id > 0 ? 'обновлено' : 'не найдено') . '.');
     redirect('/rooms');
 }
 

@@ -73,21 +73,34 @@
     });
 })();
 
-// Зависимый выбор «локация → направление»
+// Зависимый выбор «локация → направление / категория / номер».
+// data-target может содержать несколько id через запятую.
 document.querySelectorAll('[data-scope="location"]').forEach(function (loc) {
-    var select = document.getElementById(loc.dataset.target || '');
-    if (!select) {
+    var selects = (loc.dataset.target || '').split(',').map(function (id) {
+        return document.getElementById(id.trim());
+    }).filter(Boolean);
+    if (!selects.length) {
         return;
     }
     function apply() {
         var value = loc.value;
-        select.querySelectorAll('option[data-location]').forEach(function (opt) {
-            var visible = !value || opt.dataset.location === value;
-            opt.hidden = !visible;
-            opt.disabled = !visible;
-            if (!visible && opt.selected) {
-                select.value = '0';
-            }
+        selects.forEach(function (select) {
+            select.querySelectorAll('option[data-location]').forEach(function (opt) {
+                var visible = !value || opt.dataset.location === value;
+                opt.hidden = !visible;
+                opt.disabled = !visible;
+                if (!visible && opt.selected) {
+                    var first = select.querySelector('option:not([disabled]):not([hidden])');
+                    select.value = first ? first.value : '';
+                }
+            });
+            select.querySelectorAll('optgroup[data-location]').forEach(function (grp) {
+                var anyVisible = Array.prototype.some.call(
+                    grp.querySelectorAll('option[data-location]'),
+                    function (o) { return !o.hidden; }
+                );
+                grp.hidden = !anyVisible;
+            });
         });
     }
     loc.addEventListener('change', apply);

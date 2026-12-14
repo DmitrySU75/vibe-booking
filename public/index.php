@@ -35,6 +35,7 @@ require __DIR__ . '/../src/scope.php';
 require __DIR__ . '/../src/audit.php';
 require __DIR__ . '/../src/companies.php';
 require __DIR__ . '/../src/services.php';
+require __DIR__ . '/../src/amenities.php';
 require __DIR__ . '/../src/settings.php';
 
 // Сессия: своё имя, httpOnly, SameSite. Куку с именем "session" не используем —
@@ -389,6 +390,18 @@ function dispatch(string $method, string $path): void
         require_perm('rooms.edit');
         csrf_check();
         action_room_type_save();
+        return;
+    }
+    if ($path === '/amenities/save' && $method === 'POST') {
+        require_perm('rooms.edit');
+        csrf_check();
+        action_amenity_save();
+        return;
+    }
+    if ($path === '/amenities/toggle' && $method === 'POST') {
+        require_perm('rooms.edit');
+        csrf_check();
+        action_amenity_toggle();
         return;
     }
     if ($path === '/objects/save' && $method === 'POST') {

@@ -1,4 +1,31 @@
 <?php $active = 'rooms'; ?>
+<?php
+$typeLoc = [];
+foreach ($objects as $o) {
+    $typeLoc[(int)$o['id']] = (int)($o['location_id'] ?? 0);
+}
+$amenityPicker = static function (array $chosen = []) use ($amenities): void {
+    ?>
+    <fieldset class="box">
+        <legend>Удобства</legend>
+        <?php if (!$amenities): ?>
+            <p class="muted small">Справочник пуст — добавьте удобства в блоке «Справочник удобств» ниже.</p>
+        <?php else: ?>
+            <div class="amenity-picker">
+                <?php foreach ($amenities as $a): ?>
+                    <?php if (!(int)$a['active'] && !in_array((int)$a['id'], $chosen, true)) continue; ?>
+                    <label class="amenity-option" title="<?= e((string)($a['description'] ?? '')) ?>">
+                        <input type="checkbox" name="amenities[]" value="<?= (int)$a['id'] ?>" <?= in_array((int)$a['id'], $chosen, true) ? 'checked' : '' ?>>
+                        <?= amenity_icon((string)$a['icon']) ?>
+                        <span><?= e((string)$a['name']) ?></span>
+                    </label>
+                <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+    </fieldset>
+    <?php
+};
+?>
 <header class="topbar">
     <div>
         <h1>Номерной фонд</h1>
@@ -26,7 +53,7 @@
             <tr>
                 <td>
                     <b><?= e($t['name']) ?></b>
-                    <span class="muted"><?= e($t['amenities']) ?></span>
+                    <?= amenities_badges_html($amenityBadges[(int)$t['id']] ?? []) ?>
                 </td>
                 <td class="mono"><?= e($t['code']) ?></td>
                 <td><?= (int)$t['capacity_adults'] ?>+<?= (int)$t['capacity_children'] ?></td>
@@ -73,7 +100,7 @@
                             <label>Размер предоплаты<input name="prepay_value" value="<?= e((string)(float)$t['prepay_value']) ?>"></label>
                             <label>Взрослых<input name="capacity_adults" value="<?= (int)$t['capacity_adults'] ?>"></label>
                             <label>Детей<input name="capacity_children" value="<?= (int)$t['capacity_children'] ?>"></label>
-                            <label>Удобства<input name="amenities" value="<?= e($t['amenities']) ?>"></label>
+                            <?php $amenityPicker((array)($typeAmenities[(int)$t['id']] ?? [])); ?>
                             <label>Описание<textarea name="description" rows="2"><?= e((string)$t['description']) ?></textarea></label>
                             <input type="hidden" name="sort" value="<?= (int)$t['sort'] ?>">
                             <input type="hidden" name="active" value="<?= (int)$t['active'] ?>">
@@ -89,51 +116,55 @@
 </section>
 
 <?php if (can('rooms.edit')): ?>
-<section class="card">
-    <h2>Новая категория</h2>
-    <form class="stack" method="post" action="/rooms/type-save">
-        <?= csrf_field() ?>
-        <input type="hidden" name="objects" value="1">
-        <div class="form-grid">
-            <label>Название<input name="name" required maxlength="120" placeholder="Стандарт с балконом"></label>
-            <label>Код<input name="code" maxlength="32" placeholder="STD+"></label>
-            <label>Локация
-                <select name="object_id">
-                    <?php foreach ($objects as $object): ?>
-                        <option value="<?= (int)$object['id'] ?>"><?= e((string)($object['location_name'] ?? '') !== '' ? $object['location_name'] : $object['name']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <label>База, ₽/ночь<input name="base_price" value="0"></label>
-            <label>Выходные, %<input name="weekend_pct" value="0"></label>
-            <label>Мин. ночей<input name="min_stay" value="1"></label>
-            <label>Взрослых<input name="capacity_adults" value="2"></label>
-            <label>Детей<input name="capacity_children" value="0"></label>
-            <label>Порядок<input name="sort" value="100"></label>
-            <label>Обязательна предоплата
-                <select name="prepay_required">
-                    <option value="0">Нет</option>
-                    <option value="1">Да</option>
-                </select>
-            </label>
-            <label>Тип предоплаты
-                <select name="prepay_type">
-                    <option value="PERCENT">Процент от суммы</option>
-                    <option value="FIXED">Фиксированная сумма</option>
-                </select>
-            </label>
-            <label>Размер предоплаты<input name="prepay_value" value="30"></label>
+<div class="accordion">
+    <details class="accordion-item">
+        <summary class="accordion-head">Новая категория</summary>
+        <div class="accordion-body">
+            <form class="stack" method="post" action="/rooms/type-save">
+                <?= csrf_field() ?>
+                <input type="hidden" name="objects" value="1">
+                <div class="form-grid">
+                    <label>Название<input name="name" required maxlength="120" placeholder="Стандарт с балконом"></label>
+                    <label>Код<input name="code" maxlength="32" placeholder="STD+"></label>
+                    <label>Локация
+                        <select name="object_id">
+                            <?php foreach ($objects as $object): ?>
+                                <option value="<?= (int)$object['id'] ?>"><?= e((string)($object['location_name'] ?? '') !== '' ? $object['location_name'] : $object['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>База, ₽/ночь<input name="base_price" value="0"></label>
+                    <label>Выходные, %<input name="weekend_pct" value="0"></label>
+                    <label>Мин. ночей<input name="min_stay" value="1"></label>
+                    <label>Взрослых<input name="capacity_adults" value="2"></label>
+                    <label>Детей<input name="capacity_children" value="0"></label>
+                    <label>Порядок<input name="sort" value="100"></label>
+                    <label>Обязательна предоплата
+                        <select name="prepay_required">
+                            <option value="0">Нет</option>
+                            <option value="1">Да</option>
+                        </select>
+                    </label>
+                    <label>Тип предоплаты
+                        <select name="prepay_type">
+                            <option value="PERCENT">Процент от суммы</option>
+                            <option value="FIXED">Фиксированная сумма</option>
+                        </select>
+                    </label>
+                    <label>Размер предоплаты<input name="prepay_value" value="30"></label>
+                </div>
+                <?php $amenityPicker(); ?>
+                <label>Описание<textarea name="description" rows="2"></textarea></label>
+                <input type="hidden" name="active" value="1">
+                <div class="actions">
+                    <button class="btn" type="submit">Добавить категорию</button>
+                    <span class="muted small">Категория сразу появится в шахматке и на форме бронирования.
+                        Список размещений ведётся в разделе «Структура».</span>
+                </div>
+            </form>
         </div>
-        <label>Удобства<input name="amenities" maxlength="255" placeholder="Wi-Fi, ТВ, кондиционер"></label>
-        <label>Описание<textarea name="description" rows="2"></textarea></label>
-        <input type="hidden" name="active" value="1">
-        <div class="actions">
-            <button class="btn" type="submit">Добавить категорию</button>
-            <span class="muted small">Категория сразу появится в шахматке и на форме бронирования.
-                Список размещений ведётся в разделе «Структура» — локация и объект теперь одно целое.</span>
-        </div>
-    </form>
-</section>
+    </details>
+</div>
 <?php endif; ?>
 
 <div class="cols">
@@ -232,29 +263,41 @@
     </section>
 
     <?php if (can('rooms.edit')): ?>
-    <section class="card">
-        <h2>Добавить номер</h2>
-        <form class="stack" method="post" action="/rooms/save">
-            <?= csrf_field() ?>
-            <label>Категория
-                <select name="room_type_id">
-                    <?php foreach ($types as $t): ?>
-                        <option value="<?= (int)$t['id'] ?>"><?= e($t['name']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <label>Название<input name="name" required maxlength="60" placeholder="305"></label>
-            <label>Этаж / корпус<input name="floor" maxlength="20"></label>
-            <label>Статус
-                <select name="status">
-                    <option value="ACTIVE">В работе</option>
-                    <option value="MAINTENANCE">Ремонт</option>
-                    <option value="OUT">Выведен</option>
-                </select>
-            </label>
-            <button class="btn" type="submit">Добавить</button>
-        </form>
-    </section>
+    <div class="accordion">
+        <details class="accordion-item">
+            <summary class="accordion-head">Добавить номер</summary>
+            <div class="accordion-body">
+                <form class="stack" method="post" action="/rooms/save">
+                    <?= csrf_field() ?>
+                    <label>Локация
+                        <select data-scope="location" data-target="add-room-type">
+                            <option value="0">Все локации</option>
+                            <?php foreach ($locations as $loc): ?>
+                                <option value="<?= (int)$loc['id'] ?>"><?= e($loc['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>Категория
+                        <select name="room_type_id" id="add-room-type">
+                            <?php foreach ($types as $t): ?>
+                                <option value="<?= (int)$t['id'] ?>" data-location="<?= (int)($typeLoc[(int)$t['object_id']] ?? 0) ?>"><?= e($t['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>Название<input name="name" required maxlength="60" placeholder="305"></label>
+                    <label>Этаж / корпус<input name="floor" maxlength="20"></label>
+                    <label>Статус
+                        <select name="status">
+                            <option value="ACTIVE">В работе</option>
+                            <option value="MAINTENANCE">Ремонт</option>
+                            <option value="OUT">Выведен</option>
+                        </select>
+                    </label>
+                    <button class="btn" type="submit">Добавить</button>
+                </form>
+            </div>
+        </details>
+    </div>
     <?php endif; ?>
 </div>
 
@@ -301,47 +344,135 @@
     <?php endif; ?>
 
     <?php if (can('rooms.edit')): ?>
-    <hr>
-    <form class="stack" method="post" action="/rooms/hourly-rule">
-        <?= csrf_field() ?>
-        <div class="form-grid">
-            <label>Номер
-                <select name="room_id">
-                    <option value="">— вся категория —</option>
-                    <?php foreach ($rooms as $room): ?>
-                        <option value="<?= (int)$room['id'] ?>"><?= e($room['name']) ?> · <?= e($room['type_name']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <label>Категория (если правило на все номера)
-                <select name="room_type_id">
-                    <option value="">— не выбрана —</option>
-                    <?php foreach ($types as $t): ?>
-                        <option value="<?= (int)$t['id'] ?>"><?= e($t['name']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <label>Тип правила
-                <select name="mode">
-                    <option value="WEEKDAYS">Только в эти дни недели</option>
-                    <option value="DATES_ONLY">Только в эти даты</option>
-                    <option value="DATES_EXCEPT">Кроме этих дат</option>
-                </select>
-            </label>
-        </div>
-        <div class="checks">
-            <?php foreach ([1 => 'пн', 2 => 'вт', 3 => 'ср', 4 => 'чт', 5 => 'пт', 6 => 'сб', 7 => 'вс'] as $d => $label): ?>
-                <label class="checkline"><input type="checkbox" name="weekdays[]" value="<?= $d ?>"> <?= $label ?></label>
-            <?php endforeach; ?>
-        </div>
-        <div class="form-grid">
-            <label>С <input type="date" name="date_from"></label>
-            <label>По <input type="date" name="date_to"></label>
-        </div>
-        <div class="actions">
-            <button class="btn" type="submit">Добавить правило</button>
-            <span class="muted small">Дни недели — для первого типа, даты — для двух остальных.</span>
-        </div>
-    </form>
+    <div class="accordion" style="margin-top:12px;margin-bottom:0">
+        <details class="accordion-item">
+            <summary class="accordion-head">Добавить правило почасовой доступности</summary>
+            <div class="accordion-body">
+                <form class="stack" method="post" action="/rooms/hourly-rule">
+                    <?= csrf_field() ?>
+                    <div class="form-grid">
+                        <label>Локация
+                            <select data-scope="location" data-target="rule-room,rule-type">
+                                <option value="0">Все локации</option>
+                                <?php foreach ($locations as $loc): ?>
+                                    <option value="<?= (int)$loc['id'] ?>"><?= e($loc['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label>Номер
+                            <select name="room_id" id="rule-room">
+                                <option value="">— вся категория —</option>
+                                <?php foreach ($rooms as $room): ?>
+                                    <option value="<?= (int)$room['id'] ?>" data-location="<?= (int)($room['location_id'] ?? 0) ?>"><?= e($room['name']) ?> · <?= e($room['type_name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label>Категория (если правило на все номера)
+                            <select name="room_type_id" id="rule-type">
+                                <option value="">— не выбрана —</option>
+                                <?php foreach ($types as $t): ?>
+                                    <option value="<?= (int)$t['id'] ?>" data-location="<?= (int)($typeLoc[(int)$t['object_id']] ?? 0) ?>"><?= e($t['name']) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label>Тип правила
+                            <select name="mode">
+                                <option value="WEEKDAYS">Только в эти дни недели</option>
+                                <option value="DATES_ONLY">Только в эти даты</option>
+                                <option value="DATES_EXCEPT">Кроме этих дат</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="checks">
+                        <?php foreach ([1 => 'пн', 2 => 'вт', 3 => 'ср', 4 => 'чт', 5 => 'пт', 6 => 'сб', 7 => 'вс'] as $d => $label): ?>
+                            <label class="checkline"><input type="checkbox" name="weekdays[]" value="<?= $d ?>"> <?= $label ?></label>
+                        <?php endforeach; ?>
+                    </div>
+                    <div class="form-grid">
+                        <label>С <input type="date" name="date_from"></label>
+                        <label>По <input type="date" name="date_to"></label>
+                    </div>
+                    <div class="actions">
+                        <button class="btn" type="submit">Добавить правило</button>
+                        <span class="muted small">Дни недели — для первого типа, даты — для двух остальных.</span>
+                    </div>
+                </form>
+            </div>
+        </details>
+    </div>
     <?php endif; ?>
 </section>
+
+<?php if (can('rooms.edit')): ?>
+<div class="accordion">
+    <details class="accordion-item">
+        <summary class="accordion-head">Справочник удобств (<?= count($amenities) ?>)</summary>
+        <div class="accordion-body">
+            <p class="muted small">Удобства из справочника отмечаются галочками в карточке категории и показываются значками
+                в номерном фонде и на публичной странице бронирования.</p>
+            <table class="tbl">
+                <thead><tr><th>Значок</th><th>Название</th><th>Описание</th><th>Порядок</th><th>В справочнике</th><th></th></tr></thead>
+                <tbody>
+                <?php foreach ($amenities as $a): ?>
+                    <tr>
+                        <td><?= amenity_icon((string)$a['icon']) ?></td>
+                        <td><b><?= e((string)$a['name']) ?></b></td>
+                        <td class="muted"><?= e((string)$a['description']) ?></td>
+                        <td><?= (int)$a['sort'] ?></td>
+                        <td><?= (int)$a['active'] ? 'да' : 'выключено' ?></td>
+                        <td>
+                            <details>
+                                <summary class="link">Изменить</summary>
+                                <form class="stack box" method="post" action="/amenities/save" style="min-width:320px">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
+                                    <label>Название<input name="name" value="<?= e((string)$a['name']) ?>" required maxlength="80"></label>
+                                    <label>Описание<input name="description" value="<?= e((string)$a['description']) ?>" maxlength="255"></label>
+                                    <label>Порядок<input name="sort" type="number" value="<?= (int)$a['sort'] ?>"></label>
+                                    <label class="check"><input type="checkbox" name="active" value="1" <?= (int)$a['active'] ? 'checked' : '' ?>> Активно</label>
+                                    <fieldset class="box">
+                                        <legend>Иконка</legend>
+                                        <div class="icon-picker">
+                                            <?php foreach (array_keys($amenityIcons) as $iconCode): ?>
+                                                <label class="icon-option" title="<?= e($iconCode) ?>">
+                                                    <input type="radio" name="icon" value="<?= e($iconCode) ?>" <?= (string)$a['icon'] === $iconCode ? 'checked' : '' ?>>
+                                                    <?= amenity_icon($iconCode) ?>
+                                                </label>
+                                            <?php endforeach; ?>
+                                        </div>
+                                    </fieldset>
+                                    <button class="btn btn-sm" type="submit">Сохранить</button>
+                                </form>
+                            </details>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+
+            <h3>Новое удобство</h3>
+            <form class="stack" method="post" action="/amenities/save">
+                <?= csrf_field() ?>
+                <div class="form-grid">
+                    <label>Название<input name="name" required maxlength="80" placeholder="Например, Сауна"></label>
+                    <label>Описание<input name="description" maxlength="255" placeholder="Что получает гость"></label>
+                    <label>Порядок<input name="sort" type="number" value="100"></label>
+                </div>
+                <input type="hidden" name="active" value="1">
+                <fieldset class="box">
+                    <legend>Иконка</legend>
+                    <div class="icon-picker">
+                        <?php foreach (array_keys($amenityIcons) as $iconCode): ?>
+                            <label class="icon-option" title="<?= e($iconCode) ?>">
+                                <input type="radio" name="icon" value="<?= e($iconCode) ?>" <?= $iconCode === 'star' ? 'checked' : '' ?>>
+                                <?= amenity_icon($iconCode) ?>
+                            </label>
+                        <?php endforeach; ?>
+                    </div>
+                </fieldset>
+                <div class="actions"><button class="btn" type="submit">Добавить удобство</button></div>
+            </form>
+        </div>
+    </details>
+</div>
+<?php endif; ?>

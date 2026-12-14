@@ -64,6 +64,24 @@ return [
         CONSTRAINT fk_rts_service FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
+    "CREATE TABLE IF NOT EXISTS amenities (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        code VARCHAR(40) NOT NULL UNIQUE,
+        name VARCHAR(80) NOT NULL,
+        icon VARCHAR(32) NOT NULL DEFAULT 'star',
+        description VARCHAR(255) NOT NULL DEFAULT '',
+        sort INT NOT NULL DEFAULT 100,
+        active TINYINT(1) NOT NULL DEFAULT 1
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS room_type_amenities (
+        room_type_id INT UNSIGNED NOT NULL,
+        amenity_id INT UNSIGNED NOT NULL,
+        PRIMARY KEY (room_type_id, amenity_id),
+        CONSTRAINT fk_rta_type FOREIGN KEY (room_type_id) REFERENCES room_types(id) ON DELETE CASCADE,
+        CONSTRAINT fk_rta_amenity FOREIGN KEY (amenity_id) REFERENCES amenities(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
     "CREATE TABLE IF NOT EXISTS rooms (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         room_type_id INT UNSIGNED NOT NULL,

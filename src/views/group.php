@@ -108,9 +108,11 @@ $stageStatus = function_exists('b24_group_stage_status')
     </table>
 </section>
 
+<div class="accordion">
 <?php if (can('booking.edit') && $isActive): ?>
-<section class="card stack">
-    <h2>Редактировать заявку</h2>
+<details class="accordion-item">
+    <summary class="accordion-head">Редактировать заявку и статусы</summary>
+    <div class="accordion-body">
     <form class="stack" method="post" action="/groups/<?= (int)$group['id'] ?>/update">
         <?= csrf_field() ?>
         <div class="form-grid">
@@ -137,12 +139,14 @@ $stageStatus = function_exists('b24_group_stage_status')
         </label>
         <button class="btn btn-ghost" type="submit">Применить ко всем позициям</button>
     </form>
-</section>
+    </div>
+</details>
 <?php endif; ?>
 
 <?php if (can('booking.edit') && $isActive): ?>
-<section class="card stack">
-    <h2>Добавить позицию</h2>
+<details class="accordion-item">
+    <summary class="accordion-head">Добавить позицию</summary>
+    <div class="accordion-body">
     <form method="post" action="/groups/<?= (int)$group['id'] ?>/item-add">
         <?= csrf_field() ?>
         <div class="form-grid">
@@ -169,20 +173,24 @@ $stageStatus = function_exists('b24_group_stage_status')
             <span class="muted">Позиция проверяется на занятость заново.</span>
         </div>
     </form>
-</section>
+    </div>
+</details>
 <?php endif; ?>
 
 <?php if (can('booking.cancel') && $isActive): ?>
-<section class="card stack">
-    <h2>Отмена заявки</h2>
-    <form method="post" action="/groups/<?= (int)$group['id'] ?>/cancel"
-          data-confirm="Отменить все позиции заявки?">
-        <?= csrf_field() ?>
-        <label>Причина<input name="reason" maxlength="255" placeholder="Отказ гостя"></label>
-        <div class="actions">
-            <button class="btn btn-danger" type="submit">Отменить заявку</button>
-            <span class="muted">Отменяются все живые позиции.</span>
-        </div>
-    </form>
-</section>
+<details class="accordion-item">
+    <summary class="accordion-head">Отмена заявки</summary>
+    <div class="accordion-body">
+        <form method="post" action="/groups/<?= (int)$group['id'] ?>/cancel"
+              data-confirm="Отменить все позиции заявки?">
+            <?= csrf_field() ?>
+            <label>Причина<input name="reason" maxlength="255" placeholder="Отказ гостя"></label>
+            <div class="actions">
+                <button class="btn btn-danger" type="submit">Отменить заявку</button>
+                <span class="muted">Отменяются все живые позиции.</span>
+            </div>
+        </form>
+    </div>
+</details>
 <?php endif; ?>
+</div>

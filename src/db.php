@@ -229,6 +229,11 @@ function db_migrate(PDO $pdo): void
         $stmt = $pdo->prepare("INSERT INTO schema_meta (k, v) VALUES ('seed_version', ?)");
         $stmt->execute(['1']);
     }
+
+    require_once __DIR__ . '/amenities.php';
+    if (function_exists('amenities_seed')) {
+        amenities_seed($pdo);
+    }
 }
 
 function db_table_columns(PDO $pdo, string $table): array

@@ -147,7 +147,7 @@ function rooms_all(bool $onlyActive = false, ?int $locationId = null, ?int $dire
         $args[] = $locationId;
     }
     $sql = 'SELECT r.*, t.name AS type_name, t.capacity_adults, t.capacity_children, t.base_price,
-                   d.name AS direction_name, d.kind AS direction_kind, l.name AS location_name
+                   d.name AS direction_name, d.kind AS direction_kind, l.id AS location_id, l.name AS location_name
             FROM rooms r
             JOIN room_types t ON t.id = r.room_type_id
             LEFT JOIN directions d ON d.id = r.direction_id
