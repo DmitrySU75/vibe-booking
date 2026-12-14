@@ -39,14 +39,60 @@
             + '&in=' + encodeURIComponent(date) + '&out=' + encodeURIComponent(iso);
     });
 
-    // Подсказка при уходе с несохранённой формы
-    var dirty = false;
+    // Подсказка при уходе с несохранённой формы.
+    // Служебные селекты (без name, data-scope, data-autosubmit, hidden) и
+    // автозаполнение браузера не считаются правкой; возврат к исходному
+    // значению снимает флаг изменений.
+    function fieldValue(el) {
+        if (el.type === 'checkbox' || el.type === 'radio') {
+            return el.checked ? '1' : '0';
+        }
+        return el.value;
+    }
+
+    function formSnapshot(form) {
+        var map = new Map();
+        form.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (el) {
+            if (el.type === 'hidden' || el.hasAttribute('data-scope') || el.hasAttribute('data-autosubmit')) {
+                return;
+            }
+            var key = el.name + (el.type === 'radio' || el.type === 'checkbox' ? ':' + el.value : '');
+            map.set(key, fieldValue(el));
+        });
+        return map;
+    }
+
+    var trackedForms = [];
     document.querySelectorAll('form.stack').forEach(function (form) {
-        form.addEventListener('input', function () { dirty = true; });
-        form.addEventListener('submit', function () { dirty = false; });
+        var state = { form: form, initial: formSnapshot(form), dirty: false };
+        function recompute() {
+            var now = formSnapshot(form);
+            state.dirty = false;
+            now.forEach(function (val, key) {
+                if (state.initial.get(key) !== val) {
+                    state.dirty = true;
+                }
+            });
+        }
+        form.addEventListener('input', function (event) {
+            if (event.isTrusted) {
+                recompute();
+            }
+        });
+        form.addEventListener('change', function (event) {
+            if (event.isTrusted) {
+                recompute();
+            }
+        });
+        form.addEventListener('submit', function () {
+            state.dirty = false;
+        });
+        trackedForms.push(state);
     });
+
     window.addEventListener('beforeunload', function (event) {
-        if (dirty) {
+        var anyDirty = trackedForms.some(function (s) { return s.dirty; });
+        if (anyDirty) {
             event.preventDefault();
             event.returnValue = '';
         }
@@ -125,6 +171,11 @@ document.addEventListener('change', function (event) {
             direction.value = '0';
         }
     }
+    trackedForms.forEach(function (s) {
+        if (s.form === form) {
+            s.dirty = false;
+        }
+    });
     form.submit();
 });
 
@@ -137,6 +188,24 @@ document.addEventListener('submit', function (event) {
     if (!window.confirm(form.getAttribute('data-confirm'))) {
         event.preventDefault();
     }
+});
+
+// Суточное направление: время заезда/выезда вместо минут и шага сетки.
+document.querySelectorAll('select[data-kind-toggle]').forEach(function (select) {
+    var scope = select.closest('form') || document;
+    function applyKind() {
+        var isDay = select.value === 'DAY';
+        scope.querySelectorAll('[data-hour-only]').forEach(function (el) {
+            el.hidden = isDay;
+            el.querySelectorAll('input, select').forEach(function (inp) { inp.disabled = isDay; });
+        });
+        scope.querySelectorAll('[data-day-only]').forEach(function (el) {
+            el.hidden = !isDay;
+            el.querySelectorAll('input, select').forEach(function (inp) { inp.disabled = !isDay; });
+        });
+    }
+    select.addEventListener('change', applyKind);
+    applyKind();
 });
 
 // Печать текущего списка.

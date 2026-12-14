@@ -402,6 +402,10 @@ function db_upgrade(PDO $pdo): void
             'location_id' => "INT UNSIGNED NULL",
             'icon_file'   => "VARCHAR(120) NOT NULL DEFAULT ''",
         ],
+        'directions' => [
+            'checkin_time'  => "VARCHAR(5) NOT NULL DEFAULT ''",
+            'checkout_time' => "VARCHAR(5) NOT NULL DEFAULT ''",
+        ],
         'payments' => [
             'company_id'        => "INT UNSIGNED NULL",
             'payment_method_id' => "INT UNSIGNED NULL",
@@ -473,6 +477,10 @@ function db_upgrade(PDO $pdo): void
         'amenities' => [
             'location_id' => 'INTEGER NULL',
             'icon_file'   => "TEXT NOT NULL DEFAULT ''",
+        ],
+        'directions' => [
+            'checkin_time'  => "TEXT NOT NULL DEFAULT ''",
+            'checkout_time' => "TEXT NOT NULL DEFAULT ''",
         ],
         'payments' => [
             'company_id'        => 'INTEGER NULL',

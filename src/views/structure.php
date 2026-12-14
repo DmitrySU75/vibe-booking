@@ -73,14 +73,18 @@
         </details>
 
         <table class="tbl">
-            <thead><tr><th>Направление</th><th>Тип</th><th>Мин. срок</th><th>Шаг</th><th>Буфер</th><th>Предоплата</th><th>Объектов</th><th>Статус</th><th></th></tr></thead>
+            <thead><tr><th>Направление</th><th>Тип</th><th>Срок / заезд</th><th>Шаг / выезд</th><th>Буфер</th><th>Предоплата</th><th>Объектов</th><th>Статус</th><th></th></tr></thead>
             <tbody>
             <?php foreach ($dirsByLoc[(int)$loc['id']] ?? [] as $d): ?>
                 <tr>
                     <td><b><?= e($d['name']) ?></b></td>
                     <td><?= e($kinds[$d['kind']] ?? $d['kind']) ?></td>
-                    <td><?= (int)$d['min_stay_min'] ?> мин</td>
-                    <td><?= (int)$d['step_min'] ?> мин</td>
+                    <td><?= $d['kind'] === 'DAY'
+                        ? 'с ' . e((string)($d['checkin_time'] ?? '') !== '' ? (string)$d['checkin_time'] : '14:00')
+                        : (int)$d['min_stay_min'] . ' мин' ?></td>
+                    <td><?= $d['kind'] === 'DAY'
+                        ? 'до ' . e((string)($d['checkout_time'] ?? '') !== '' ? (string)$d['checkout_time'] : '12:00')
+                        : (int)$d['step_min'] . ' мин' ?></td>
                     <td><?= (int)$d['buffer_min'] ?> мин</td>
                     <td>
                         <?php if ((int)$d['prepay_required']): ?>
@@ -98,14 +102,16 @@
                                 <input type="hidden" name="location_id" value="<?= (int)$loc['id'] ?>">
                                 <label>Название<input name="name" value="<?= e($d['name']) ?>" required maxlength="120"></label>
                                 <label>Тип аренды
-                                    <select name="kind">
+                                    <select name="kind" data-kind-toggle>
                                         <?php foreach ($kinds as $code => $label): ?>
                                             <option value="<?= e($code) ?>" <?= $d['kind'] === $code ? 'selected' : '' ?>><?= e($label) ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </label>
-                                <label>Мин. срок, мин<input name="min_stay_min" type="number" min="0" max="10080" value="<?= (int)$d['min_stay_min'] ?>"></label>
-                                <label>Шаг сетки, мин<input name="step_min" type="number" min="15" max="1440" value="<?= (int)$d['step_min'] ?>"></label>
+                                <label data-hour-only>Мин. срок, мин<input name="min_stay_min" type="number" min="0" max="10080" value="<?= (int)$d['min_stay_min'] ?>"></label>
+                                <label data-hour-only>Шаг сетки, мин<input name="step_min" type="number" min="15" max="1440" value="<?= (int)$d['step_min'] ?>"></label>
+                                <label data-day-only>Время заезда<input type="time" name="checkin_time" value="<?= e((string)($d['checkin_time'] ?? '') !== '' ? (string)$d['checkin_time'] : '14:00') ?>"></label>
+                                <label data-day-only>Время выезда<input type="time" name="checkout_time" value="<?= e((string)($d['checkout_time'] ?? '') !== '' ? (string)$d['checkout_time'] : '12:00') ?>"></label>
                                 <label>Буфер, мин<input name="buffer_min" type="number" min="0" max="1440" value="<?= (int)$d['buffer_min'] ?>"></label>
                                 <label>Предоплата нужна
                                     <select name="prepay_required">
@@ -172,14 +178,16 @@
                 <input type="hidden" name="location_id" value="<?= (int)$loc['id'] ?>">
                 <label>Название<input name="name" required maxlength="120"></label>
                 <label>Тип аренды
-                    <select name="kind">
+                    <select name="kind" data-kind-toggle>
                         <?php foreach ($kinds as $code => $label): ?>
                             <option value="<?= e($code) ?>"><?= e($label) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </label>
-                <label>Мин. срок, мин<input name="min_stay_min" type="number" value="120" min="0" max="10080"></label>
-                <label>Шаг, мин<input name="step_min" type="number" value="60" min="15" max="1440"></label>
+                <label data-hour-only>Мин. срок, мин<input name="min_stay_min" type="number" value="120" min="0" max="10080"></label>
+                <label data-hour-only>Шаг, мин<input name="step_min" type="number" value="60" min="15" max="1440"></label>
+                <label data-day-only>Время заезда<input type="time" name="checkin_time" value="14:00"></label>
+                <label data-day-only>Время выезда<input type="time" name="checkout_time" value="12:00"></label>
                 <label>Буфер, мин<input name="buffer_min" type="number" value="60" min="0" max="1440"></label>
                 <button class="btn btn-sm" type="submit">Добавить</button>
             </form>

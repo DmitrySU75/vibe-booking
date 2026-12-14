@@ -120,30 +120,37 @@ function action_direction_save(): void
         redirect('/structure');
     }
 
+    // Для суток минимальный срок и шаг в минутах не нужны — задаются время заезда и выезда.
+    $isDay = $kind === 'DAY';
+    $checkin = $isDay ? (valid_time(post('checkin_time')) ?? '14:00') : '';
+    $checkout = $isDay ? (valid_time(post('checkout_time')) ?? '12:00') : '';
     $data = [
         $locationId,
         mb_substr($name, 0, 120),
         mb_substr(trim(post('code')), 0, 32),
         $kind,
-        max(0, min(10080, post_int('min_stay_min'))),
-        max(15, min(1440, post_int('step_min') ?: 60)),
+        $isDay ? 0 : max(0, min(10080, post_int('min_stay_min'))),
+        $isDay ? 0 : max(15, min(1440, post_int('step_min') ?: 60)),
         max(0, min(1440, post_int('buffer_min'))),
         post('prepay_required') === '1' ? 1 : 0,
         $prepayType,
         max(0, min(1000000, (float)post('prepay_value'))),
         post_int('sort') ?: 100,
         post('active') === '0' ? 0 : 1,
+        $checkin,
+        $checkout,
     ];
 
     if ($id > 0) {
         $pdo->prepare('UPDATE directions SET location_id = ?, name = ?, code = ?, kind = ?, min_stay_min = ?,
-            step_min = ?, buffer_min = ?, prepay_required = ?, prepay_type = ?, prepay_value = ?, sort = ?, active = ?
-            WHERE id = ?')->execute([...$data, $id]);
+            step_min = ?, buffer_min = ?, prepay_required = ?, prepay_type = ?, prepay_value = ?, sort = ?, active = ?,
+            checkin_time = ?, checkout_time = ? WHERE id = ?')->execute([...$data, $id]);
         app_log('direction updated', ['id' => $id, 'name' => $data[1]]);
         flash('success', 'Направление сохранено.');
     } else {
         $pdo->prepare('INSERT INTO directions (location_id, name, code, kind, min_stay_min, step_min, buffer_min,
-            prepay_required, prepay_type, prepay_value, sort, active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')->execute($data);
+            prepay_required, prepay_type, prepay_value, sort, active, checkin_time, checkout_time)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute($data);
         app_log('direction created', ['name' => $data[1]]);
         flash('success', 'Направление добавлено.');
     }

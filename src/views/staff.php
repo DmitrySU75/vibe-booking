@@ -24,7 +24,6 @@
         <label>Роль для новых записей
             <select name="default_role">
                 <?php foreach ($roles as $code => $label): ?>
-                    <?php if ($code === 'DIRECTOR') continue; ?>
                     <option value="<?= e($code) ?>" <?= $code === 'FRONTDESK' ? 'selected' : '' ?>><?= e($label) ?></option>
                 <?php endforeach; ?>
             </select>
@@ -174,7 +173,6 @@
             <label>Роль
                 <select name="role">
                     <?php foreach ($roles as $code => $label): ?>
-                        <?php if ($code === 'DIRECTOR') continue; ?>
                         <option value="<?= e($code) ?>"><?= e($label) ?></option>
                     <?php endforeach; ?>
                 </select>
@@ -185,7 +183,7 @@
         </div>
         <input type="hidden" name="active" value="1">
         <button class="btn" type="submit">Добавить</button>
-        <p class="muted small">Пользователи входят через Битрикс24 автоматически: достаточно указать их ID.
-            Логин и пароль нужны только для локальной отладки.</p>
+        <p class="muted small">На своём сервере сотрудник входит по логину и паролю. ID пользователя Битрикс24
+            необязателен — он связывает учётную запись с сотрудником портала.</p>
     </form>
 </section>

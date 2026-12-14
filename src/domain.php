@@ -19,10 +19,12 @@ function objects_all(bool $onlyActive = false): array
  */
 function object_profile_for_room(int $roomId): array
 {
-    $stmt = db()->prepare('SELECT t.object_id, o.location_id, r.direction_id
+    $stmt = db()->prepare('SELECT t.object_id, o.location_id, r.direction_id,
+            d.kind AS direction_kind, d.checkin_time AS dir_checkin, d.checkout_time AS dir_checkout
         FROM rooms r
         JOIN room_types t ON t.id = r.room_type_id
         LEFT JOIN objects o ON o.id = t.object_id
+        LEFT JOIN directions d ON d.id = r.direction_id
         WHERE r.id = ?');
     $stmt->execute([$roomId]);
     $row = $stmt->fetch();
@@ -34,7 +36,23 @@ function object_profile_for_room(int $roomId): array
     $directionId = (int)($row['direction_id'] ?? 0) ?: null;
     $eff = setting_eff('object_profile', $locationId, $directionId);
     $data = json_decode((string)($eff['value'] ?? '{}'), true);
-    return is_array($data) ? $data : [];
+    $data = is_array($data) ? $data : [];
+    // Время заезда/выезда суточного направления важнее умолчаний локации.
+    if (($row['direction_kind'] ?? '') === 'DAY') {
+        if ((string)($row['dir_checkin'] ?? '') !== '') {
+            $data['checkin_time'] = (string)$row['dir_checkin'];
+        }
+        if ((string)($row['dir_checkout'] ?? '') !== '') {
+            $data['checkout_time'] = (string)$row['dir_checkout'];
+        }
+    }
+    if (empty($data['checkin_time'])) {
+        $data['checkin_time'] = '14:00';
+    }
+    if (empty($data['checkout_time'])) {
+        $data['checkout_time'] = '12:00';
+    }
+    return $data;
 }
 
 function object_get(int $id): ?array

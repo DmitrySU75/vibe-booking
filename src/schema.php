@@ -511,6 +511,8 @@ return [
         name VARCHAR(120) NOT NULL,
         code VARCHAR(32) NOT NULL DEFAULT '',
         kind VARCHAR(8) NOT NULL DEFAULT 'HOUR',
+        checkin_time VARCHAR(5) NOT NULL DEFAULT '',
+        checkout_time VARCHAR(5) NOT NULL DEFAULT '',
         min_stay_min SMALLINT UNSIGNED NOT NULL DEFAULT 120,
         step_min SMALLINT UNSIGNED NOT NULL DEFAULT 60,
         buffer_min SMALLINT UNSIGNED NOT NULL DEFAULT 60,
