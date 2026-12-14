@@ -90,6 +90,15 @@
         trackedForms.push(state);
     });
 
+    // Доступ снаружи замыкания для сброса флага перед программным сабмитом фильтров.
+    window.avsMarkFormClean = function (form) {
+        trackedForms.forEach(function (s) {
+            if (s.form === form) {
+                s.dirty = false;
+            }
+        });
+    };
+
     window.addEventListener('beforeunload', function (event) {
         var anyDirty = trackedForms.some(function (s) { return s.dirty; });
         if (anyDirty) {
@@ -171,11 +180,9 @@ document.addEventListener('change', function (event) {
             direction.value = '0';
         }
     }
-    trackedForms.forEach(function (s) {
-        if (s.form === form) {
-            s.dirty = false;
-        }
-    });
+    if (typeof window.avsMarkFormClean === 'function') {
+        window.avsMarkFormClean(form);
+    }
     form.submit();
 });
 
