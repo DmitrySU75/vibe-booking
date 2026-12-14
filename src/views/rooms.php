@@ -18,81 +18,6 @@
 </header>
 
 <section class="card">
-    <h2>Объекты размещения</h2>
-    <table class="tbl">
-        <thead><tr><th>Объект</th><th>Локация</th><th>Адрес</th><th>Юрлицо</th><th>Мест</th><th>Доп. место</th><th>Площадь, м²</th><th>Действует</th><th></th></tr></thead>
-        <tbody>
-        <?php foreach ($objects as $o): ?>
-            <tr>
-                <td><b><?= e((string)$o['name']) ?></b></td>
-                <td><?= e((string)($o['location_name'] ?? '—')) ?></td>
-                <td class="muted"><?= e((string)($o['address'] ?? '')) ?></td>
-                <td class="muted"><?= e((string)($o['company_name'] ?? '—')) ?></td>
-                <td><?= (int)($o['capacity_places'] ?? 0) ?></td>
-                <td><?= !empty($o['extra_place']) ? 'есть' : '—' ?></td>
-                <td><?= e((string)(float)($o['area_m2'] ?? 0)) ?></td>
-                <td><?= !empty($o['active']) ? 'да' : 'нет' ?></td>
-                <td>
-                    <?php if (can('rooms.edit')): ?>
-                    <details>
-                        <summary class="link">Изменить</summary>
-                        <form class="stack box" method="post" action="/objects/save">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="id" value="<?= (int)$o['id'] ?>">
-                            <label>Название<input name="name" value="<?= e((string)$o['name']) ?>" required maxlength="120"></label>
-                            <label>Локация
-                                <select name="location_id">
-                                    <option value="0">— не указана —</option>
-                                    <?php foreach ($locations as $loc): ?>
-                                        <option value="<?= (int)$loc['id'] ?>" <?= (int)($o['location_id'] ?? 0) === (int)$loc['id'] ? 'selected' : '' ?>><?= e((string)$loc['name']) ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </label>
-                            <label>Адрес<input name="address" value="<?= e((string)$o['address']) ?>" maxlength="255"></label>
-                            <div class="row">
-                                <label>Мест<input name="capacity_places" value="<?= (int)($o['capacity_places'] ?? 2) ?>"></label>
-                                <label>Площадь, м²<input name="area_m2" value="<?= e((string)(float)($o['area_m2'] ?? 0)) ?>"></label>
-                            </div>
-                            <label class="check"><input type="checkbox" name="extra_place" value="1" <?= !empty($o['extra_place']) ? 'checked' : '' ?>> Есть одно дополнительное место</label>
-                            <label class="check"><input type="checkbox" name="active" value="1" <?= !empty($o['active']) ? 'checked' : '' ?>> Действует</label>
-                            <button class="btn btn-sm" type="submit">Сохранить</button>
-                        </form>
-                    </details>
-                    <?php endif; ?>
-                </td>
-            </tr>
-        <?php endforeach; ?>
-        </tbody>
-    </table>
-    <?php if (can('rooms.edit')): ?>
-    <hr>
-    <details>
-        <summary class="link">Добавить объект</summary>
-        <form class="stack box" method="post" action="/objects/save">
-            <?= csrf_field() ?>
-            <label>Название<input name="name" required maxlength="120" placeholder="Корпус №2"></label>
-            <label>Локация
-                <select name="location_id">
-                    <option value="0">— не указана —</option>
-                    <?php foreach ($locations as $loc): ?>
-                        <option value="<?= (int)$loc['id'] ?>"><?= e((string)$loc['name']) ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <label>Адрес<input name="address" maxlength="255"></label>
-            <div class="row">
-                <label>Мест<input name="capacity_places" value="2"></label>
-                <label>Площадь, м²<input name="area_m2" value="0"></label>
-            </div>
-            <label class="check"><input type="checkbox" name="extra_place" value="1"> Есть одно дополнительное место</label>
-            <label class="check"><input type="checkbox" name="active" value="1" checked> Действует</label>
-            <button class="btn btn-sm" type="submit">Добавить объект</button>
-        </form>
-    </details>
-    <?php endif; ?>
-</section>
-
-<section class="card">
     <h2>Категории и цены</h2>
     <table class="tbl">
         <thead><tr><th>Категория</th><th>Код</th><th>Вместимость</th><th>База, ₽/ночь</th><th>Выходные</th><th>Номеров</th><th></th></tr></thead>
@@ -172,10 +97,10 @@
         <div class="form-grid">
             <label>Название<input name="name" required maxlength="120" placeholder="Стандарт с балконом"></label>
             <label>Код<input name="code" maxlength="32" placeholder="STD+"></label>
-            <label>Объект
+            <label>Локация
                 <select name="object_id">
                     <?php foreach ($objects as $object): ?>
-                        <option value="<?= (int)$object['id'] ?>"><?= e($object['name']) ?></option>
+                        <option value="<?= (int)$object['id'] ?>"><?= e((string)($object['location_name'] ?? '') !== '' ? $object['location_name'] : $object['name']) ?></option>
                     <?php endforeach; ?>
                 </select>
             </label>
@@ -204,7 +129,8 @@
         <input type="hidden" name="active" value="1">
         <div class="actions">
             <button class="btn" type="submit">Добавить категорию</button>
-            <span class="muted small">Категория сразу появится в шахматке и на форме бронирования.</span>
+            <span class="muted small">Категория сразу появится в шахматке и на форме бронирования.
+                Список размещений ведётся в разделе «Структура» — локация и объект теперь одно целое.</span>
         </div>
     </form>
 </section>

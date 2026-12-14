@@ -53,6 +53,16 @@
                         <option value="0" <?= (int)$loc['active'] !== 1 ? 'selected' : '' ?>>Нет</option>
                     </select>
                 </label>
+                <?php $prof = $profiles[(int)$loc['id']] ?? []; ?>
+                <fieldset class="box" style="width:100%">
+                    <legend>Профиль объекта размещения</legend>
+                    <label>Адрес<input name="obj_address" value="<?= e((string)($prof['address'] ?? '')) ?>" maxlength="255"></label>
+                    <div class="row">
+                        <label>Мест<input name="obj_capacity_places" value="<?= (int)($prof['capacity_places'] ?? 2) ?>"></label>
+                        <label>Площадь, м²<input name="obj_area_m2" value="<?= e((string)(float)($prof['area_m2'] ?? 0)) ?>"></label>
+                    </div>
+                    <label class="check"><input type="checkbox" name="obj_extra_place" value="1" <?= !empty($prof['extra_place']) ? 'checked' : '' ?>> Есть одно дополнительное место</label>
+                </fieldset>
                 <button class="btn btn-sm" type="submit">Сохранить</button>
             </form>
             <form method="post" action="/structure/location/delete" data-confirm="Удалить локацию?">

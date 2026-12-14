@@ -55,12 +55,25 @@ function action_location_save(): void
     } else {
         $pdo->prepare('INSERT INTO locations (name, code, sort, active, company_id) VALUES (?,?,?,?,?)')
             ->execute([...$data, $companyId]);
+        $id = (int)$pdo->lastInsertId();
         audit_write([
-            'scope' => 'location', 'action' => 'create', 'entity_id' => (int)$pdo->lastInsertId(),
+            'scope' => 'location', 'action' => 'create', 'entity_id' => $id,
             'new_value' => $data[0],
         ]);
         app_log('location created', ['name' => $data[0]]);
         flash('success', 'Локация добавлена.');
+    }
+
+    // Локация = объект размещения: профиль (адрес, вместимость) поддерживаем
+    // в соответствии автоматически. Физические поля присылает форма структуры.
+    $profileId = object_profile_ensure_for_location($id, $data[0], $data[3]);
+    if (array_key_exists('obj_address', $_POST)) {
+        object_profile_update($profileId, [
+            'address'         => post('obj_address'),
+            'capacity_places' => post_int('obj_capacity_places', 2),
+            'extra_place'     => post('obj_extra_place') === '1',
+            'area_m2'         => post_float('obj_area_m2'),
+        ]);
     }
     redirect('/structure');
 }
@@ -219,6 +232,11 @@ function page_structure(): void
     foreach ($seasons as $s) {
         $seasonsByDir[(int)$s['direction_id']][] = $s;
     }
+    // Профили объектов размещения (1:1 к локациям) — поля адреса и вместимости.
+    $profiles = [];
+    foreach ($pdo->query('SELECT * FROM objects WHERE location_id IS NOT NULL ORDER BY id')->fetchAll() as $row) {
+        $profiles[(int)$row['location_id']] ??= $row;
+    }
 
     view('structure', [
         'locations'    => $locations,
@@ -227,5 +245,6 @@ function page_structure(): void
         'roomsCount'   => $roomsCount,
         'kinds'        => structure_kinds(),
         'companies'    => companies_all(true),
+        'profiles'     => $profiles,
     ]);
 }

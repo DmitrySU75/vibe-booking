@@ -197,6 +197,8 @@ function db_migrate(PDO $pdo): void
 
     db_upgrade($pdo);
 
+    objects_locations_sync();
+
     require_once __DIR__ . '/companies.php';
     if (function_exists('companies_migrate')) {
         companies_migrate($pdo);
@@ -234,6 +236,83 @@ function db_table_columns(PDO $pdo, string $table): array
         // таблицы нет — добавит create-миграция выше
     }
     return $columns;
+}
+
+/**
+ * Синхронизация «объектов размещения» с локациями.
+ *
+ * Понятия объединены: локация — единый список размещений, а запись в objects
+ * — её физический профиль (адрес, вместимость, площадь), строго один на
+ * локацию. Здесь поддерживается это соответствие: каждой локации не хватает
+ * профиля — создаём; объект без локации — привязываем по имени или создаём
+ * локацию. Идемпотентно, безопасно запускать при каждом старте.
+ */
+function objects_locations_sync(): void
+{
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
+    try {
+        $pdo = db();
+
+        // 1. Объектам без локации — ищем локацию по имени, иначе создаём её.
+        // Порядок важен: сначала привязываем существующие объекты, потом
+        // создаём недостающие профили — иначе одна локация получила бы два.
+        $orphans = $pdo->query('SELECT * FROM objects WHERE location_id IS NULL ORDER BY id')->fetchAll();
+        if ($orphans) {
+            $find = $pdo->prepare('SELECT id FROM locations WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) ORDER BY id LIMIT 1');
+            $link = $pdo->prepare('UPDATE objects SET location_id = ? WHERE id = ?');
+            $mkLoc = $pdo->prepare('INSERT INTO locations (name, code, sort, active) VALUES (?,?,100,?)');
+            $allLocs = $pdo->query('SELECT id, name FROM locations ORDER BY id')->fetchAll();
+            foreach ($orphans as $o) {
+                $name = trim((string)$o['name']);
+                $find->execute([$name]);
+                $locId = $find->fetchColumn();
+                if ($locId === false) {
+                    // Мягкий поиск: «База отдыха «Энергетик»» → локация «Энергетик».
+                    // Берём самое длинное вхождение, чтобы не привязать к короткому
+                    // общему куску вроде «Отель».
+                    $bestId = 0;
+                    $bestLen = 0;
+                    foreach ($allLocs as $l) {
+                        $locName = trim((string)$l['name']);
+                        if ($locName === '') {
+                            continue;
+                        }
+                        $hit = mb_stripos($name, $locName) !== false || mb_stripos($locName, $name) !== false;
+                        if ($hit && mb_strlen($locName) > $bestLen) {
+                            $bestId = (int)$l['id'];
+                            $bestLen = mb_strlen($locName);
+                        }
+                    }
+                    if ($bestId > 0) {
+                        $locId = $bestId;
+                    } else {
+                        $mkLoc->execute([$name, '', (int)$o['active']]);
+                        $locId = (int)$pdo->lastInsertId();
+                        $allLocs[] = ['id' => $locId, 'name' => $name];
+                    }
+                }
+                $link->execute([(int)$locId, (int)$o['id']]);
+            }
+        }
+
+        // 2. Каждой локации — профиль объекта.
+        $linked = array_map('intval', $pdo->query('SELECT location_id FROM objects WHERE location_id IS NOT NULL')
+            ->fetchAll(PDO::FETCH_COLUMN) ?: []);
+        $ins = $pdo->prepare('INSERT INTO objects (name, address, capacity_places, extra_place, area_m2, location_id, active)
+            VALUES (?,?,2,0,0,?,?)');
+        foreach ($pdo->query('SELECT id, name, active FROM locations ORDER BY id')->fetchAll() as $loc) {
+            if (!in_array((int)$loc['id'], $linked, true)) {
+                $ins->execute([(string)$loc['name'], '', (int)$loc['id'], (int)$loc['active']]);
+            }
+        }
+    } catch (Throwable $e) {
+        app_log('objects_locations_sync failed', ['error' => $e->getMessage()]);
+    }
 }
 
 /**

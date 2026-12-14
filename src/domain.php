@@ -71,6 +71,40 @@ function object_save(int $id, array $d): int
 }
 
 /**
+ * Профиль объекта размещения локации: строго один на локацию.
+ * Создаёт недостающий и подтягивает имя/активность к локации (она — мастер).
+ * Возвращает id профиля.
+ */
+function object_profile_ensure_for_location(int $locationId, string $name, int $active): int
+{
+    $pdo = db();
+    $stmt = $pdo->prepare('SELECT id FROM objects WHERE location_id = ? ORDER BY id LIMIT 1');
+    $stmt->execute([$locationId]);
+    $id = $stmt->fetchColumn();
+    if ($id !== false) {
+        $pdo->prepare('UPDATE objects SET name = ?, active = ? WHERE id = ?')
+            ->execute([$name, $active, (int)$id]);
+        return (int)$id;
+    }
+    $pdo->prepare('INSERT INTO objects (name, address, capacity_places, extra_place, area_m2, location_id, active)
+        VALUES (?,?,2,0,0,?,?)')->execute([$name, '', $locationId, $active]);
+    return (int)$pdo->lastInsertId();
+}
+
+/** Физические поля профиля: адрес, вместимость, доп. место, площадь. */
+function object_profile_update(int $id, array $d): void
+{
+    db()->prepare('UPDATE objects SET address = ?, capacity_places = ?, extra_place = ?, area_m2 = ? WHERE id = ?')
+        ->execute([
+            mb_substr((string)($d['address'] ?? ''), 0, 255),
+            max(0, min(100, (int)($d['capacity_places'] ?? 0))),
+            !empty($d['extra_place']) ? 1 : 0,
+            max(0, (float)($d['area_m2'] ?? 0)),
+            $id,
+        ]);
+}
+
+/**
  * Бронь, у которой дата выезда уже прошла, не может оставаться «Заселен»
  * или «Подтверждён» — закрываем её выездом.
  */
