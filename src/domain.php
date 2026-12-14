@@ -261,11 +261,19 @@ function rates_for_stay(int $roomTypeId, string $dateIn, string $dateOut): array
         return [];
     }
 
+    // Локация категории: сезонный период «на все категории» действует только
+    // внутри своей локации. Глобальные (без локации) — на все размещения.
+    $locStmt = db()->prepare('SELECT o.location_id FROM room_types t
+        LEFT JOIN objects o ON o.id = t.object_id WHERE t.id = ?');
+    $locStmt->execute([$roomTypeId]);
+    $locId = (int)($locStmt->fetchColumn() ?: 0);
+
     $stmt = db()->prepare('SELECT * FROM rate_periods
-        WHERE (room_type_id = ? OR room_type_id IS NULL)
-          AND date_from <= ? AND date_to >= ?
-        ORDER BY priority DESC, (room_type_id IS NULL) ASC, id DESC');
-    $stmt->execute([$roomTypeId, $dateOut, $dateIn]);
+        WHERE date_from <= ? AND date_to >= ?
+          AND (room_type_id = ?
+               OR (room_type_id IS NULL AND (location_id = ? OR location_id IS NULL)))
+        ORDER BY priority DESC, (room_type_id IS NULL) ASC, (location_id IS NULL) ASC, id DESC');
+    $stmt->execute([$dateOut, $dateIn, $roomTypeId, $locId]);
     $periods = $stmt->fetchAll();
 
     $base = (float)$type['base_price'];

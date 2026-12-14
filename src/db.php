@@ -191,11 +191,23 @@ function db_migrate(PDO $pdo): void
 
     $schema = require __DIR__ . '/schema.php';
     $statements = db_is_mysql() ? $schema : sqlite_statements($schema);
+    $indexStatements = [];
     foreach ($statements as $ddl) {
+        // В SQLite индексы отдельными DDL: создаём их после db_upgrade(),
+        // иначе на существующей базе индекс по новой колонке упадёт раньше,
+        // чем сама колонка будет добавлена.
+        if (preg_match('/^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b/i', $ddl)) {
+            $indexStatements[] = $ddl;
+            continue;
+        }
         $pdo->exec($ddl);
     }
 
     db_upgrade($pdo);
+
+    foreach ($indexStatements as $ddl) {
+        $pdo->exec($ddl);
+    }
 
     objects_locations_sync();
 
@@ -374,6 +386,9 @@ function db_upgrade(PDO $pdo): void
         'guests' => [
             'b24_contact_id' => "INT UNSIGNED NULL",
         ],
+        'rate_periods' => [
+            'location_id' => "INT UNSIGNED NULL",
+        ],
         'payments' => [
             'company_id'        => "INT UNSIGNED NULL",
             'payment_method_id' => "INT UNSIGNED NULL",
@@ -434,6 +449,9 @@ function db_upgrade(PDO $pdo): void
         ],
         'guests' => [
             'b24_contact_id' => 'INTEGER NULL',
+        ],
+        'rate_periods' => [
+            'location_id' => 'INTEGER NULL',
         ],
         'payments' => [
             'company_id'        => 'INTEGER NULL',

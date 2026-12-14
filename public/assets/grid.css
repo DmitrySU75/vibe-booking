@@ -1,10 +1,31 @@
 /* Шахматка: панель навигации, статистика, карточка брони, свёрнутые категории */
 
 .grid-nav {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--line-hard);
+    border-radius: 8px;
+    background: var(--paper-2);
 }
+
+.grid-nav .btn-sm {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink);
+    font-size: 13px;
+    text-decoration: none;
+}
+
+.grid-nav .btn-sm:hover { background: rgba(27, 25, 23, .08); color: var(--ink); }
+.grid-nav .btn-sm:active { transform: none; }
 
 .grid-stats {
     display: flex;

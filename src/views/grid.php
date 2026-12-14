@@ -231,7 +231,7 @@
     <span><i class="sq free"></i> свободно</span>
     <span><i class="sq st-PENDING"></i> новая</span>
     <span><i class="sq st-CONFIRMED"></i> подтверждена</span>
-    <span><i class="sq st-CHECKIN"></i> проживает</span>
+    <span><i class="sq st-CHECKIN"></i> проживание</span>
     <span><i class="sq st-BLOCK"></i> закрыто</span>
 </div>
 <?php endif; ?>

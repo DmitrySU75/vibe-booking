@@ -21,6 +21,14 @@
             <?php endforeach; ?>
         </select>
     </label>
+    <label>Направление
+        <select name="direction" data-autosubmit>
+            <option value="0">Все</option>
+            <?php foreach ($directions as $d): ?>
+                <option value="<?= (int)$d['id'] ?>" <?= (int)($filters['direction'] ?? 0) === (int)$d['id'] ? 'selected' : '' ?>><?= e($d['name']) ?></option>
+            <?php endforeach; ?>
+        </select>
+    </label>
     <label>С <input type="date" name="from" value="<?= e($filters['from']) ?>"></label>
     <label>По <input type="date" name="to" value="<?= e($filters['to']) ?>"></label>
     <label>Событие
@@ -36,14 +44,6 @@
             <option value="">Все</option>
             <?php foreach ($GLOBALS['APP_CONFIG']['booking_statuses'] as $code => $label): ?>
                 <option value="<?= e($code) ?>" <?= $filters['status'] === $code ? 'selected' : '' ?>><?= e($label) ?></option>
-            <?php endforeach; ?>
-        </select>
-    </label>
-    <label>Направление
-        <select name="direction">
-            <option value="0">Все</option>
-            <?php foreach ($directions as $d): ?>
-                <option value="<?= (int)$d['id'] ?>" <?= (int)($filters['direction'] ?? 0) === (int)$d['id'] ? 'selected' : '' ?>><?= e($d['name']) ?></option>
             <?php endforeach; ?>
         </select>
     </label>

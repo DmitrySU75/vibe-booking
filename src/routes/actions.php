@@ -605,17 +605,28 @@ function action_rate_save(): void
         redirect('/rates');
     }
     $typeId = post_int('room_type_id') ?: null;
+    $locId = post_int('location_id') ?: null;
+    if ($typeId !== null) {
+        $type = room_type_get($typeId);
+        $obj = $type !== null ? object_get((int)$type['object_id']) : null;
+        if ($obj !== null) {
+            $locId = (int)($obj['location_id'] ?? 0) ?: null;
+        }
+    } elseif ($locId === null && $id === 0) {
+        flash('error', 'Выберите локацию или конкретную категорию тарифа.');
+        redirect('/rates');
+    }
     $price = max(0, post_float('price'));
     $minStay = max(1, min(30, post_int('min_stay', 1)));
     $priority = max(0, min(100, post_int('priority', 10)));
     $name = mb_substr(post('name'), 0, 120);
 
     if ($id > 0) {
-        db()->prepare('UPDATE rate_periods SET room_type_id=?, name=?, date_from=?, date_to=?, price=?, min_stay=?, priority=? WHERE id=?')
-            ->execute([$typeId, $name, $dateFrom, $dateTo, $price, $minStay, $priority, $id]);
+        db()->prepare('UPDATE rate_periods SET room_type_id=?, location_id=?, name=?, date_from=?, date_to=?, price=?, min_stay=?, priority=? WHERE id=?')
+            ->execute([$typeId, $locId, $name, $dateFrom, $dateTo, $price, $minStay, $priority, $id]);
     } else {
-        db()->prepare('INSERT INTO rate_periods (room_type_id, name, date_from, date_to, price, min_stay, priority) VALUES (?,?,?,?,?,?,?)')
-            ->execute([$typeId, $name, $dateFrom, $dateTo, $price, $minStay, $priority]);
+        db()->prepare('INSERT INTO rate_periods (room_type_id, location_id, name, date_from, date_to, price, min_stay, priority) VALUES (?,?,?,?,?,?,?,?)')
+            ->execute([$typeId, $locId, $name, $dateFrom, $dateTo, $price, $minStay, $priority]);
     }
     flash('success', 'Тариф сохранён.');
     redirect('/rates');

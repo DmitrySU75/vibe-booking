@@ -376,32 +376,68 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; widt
     .site-head, .site-main, .site-foot { padding-left: 18px; padding-right: 18px; }
 }
 
-/* ---------- Часовая сетка шахматки ---------- */
+/* ---------- Панель управления шахматкой ---------- */
 .grid-controls {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
 }
 
+.grid-controls form.inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.grid-controls form.inline label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.grid-controls select,
+.grid-controls input,
+.grid-controls .btn {
+    width: auto;
+    height: 36px;
+    padding: 6px 10px;
+    font-size: 13px;
+}
+
+.grid-controls form.inline .btn { padding: 0 14px; }
+
 .grid-mode {
     display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 2px;
     border: 1px solid var(--line-hard);
     border-radius: 8px;
-    overflow: hidden;
+    background: var(--paper-2);
 }
 
 .grid-mode .tab {
-    padding: 7px 14px;
-    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 6px;
+    font-size: 13px;
+    line-height: 1;
     text-decoration: none;
     color: var(--ink-soft);
-    background: var(--paper-2);
-    border-right: 1px solid var(--line);
 }
 
-.grid-mode .tab:last-child { border-right: 0; }
-.grid-mode .tab.on { background: var(--ink); color: #fff; }
+.grid-mode .tab:hover { background: rgba(27, 25, 23, .06); color: var(--ink); }
+.grid-mode .tab.on,
+.grid-mode .tab.on:hover { background: var(--ink); color: #fff; }
 
 .hg-table th.grid-day { min-width: 58px; }
 .hg-cell.free { cursor: pointer; }

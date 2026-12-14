@@ -413,6 +413,14 @@ function page_rooms(): void
 {
     $allowed = rooms_scope_direction_ids();
     $locationSel = q_int('location', 0) > 0 ? q_int('location') : null;
+    if (can('rooms.edit') && function_exists('object_profile_ensure_for_location')) {
+        // Гарантируем профиль для каждой локации: список в форме категории
+        // не должен терять размещения, даже если стартовая синхронизация
+        // ещё не отработала на существующей базе.
+        foreach (locations_all() as $loc) {
+            object_profile_ensure_for_location((int)$loc['id'], (string)$loc['name'], (int)$loc['active']);
+        }
+    }
     $objects = objects_all();
     if ($locationSel !== null) {
         $objects = array_values(array_filter($objects, static fn(array $o): bool =>
@@ -481,23 +489,49 @@ function page_rates(): void
         $objectLocation[(int)$o['id']] = (int)($o['location_id'] ?? 0);
     }
     $types = room_types_all(true);
-    if ($locationSel !== null) {
-        $types = array_values(array_filter($types, static fn(array $t): bool =>
-            ($objectLocation[(int)$t['object_id']] ?? 0) === $locationSel));
-    }
-    $stmt = db()->query('SELECT rp.*, t.name AS type_name FROM rate_periods rp
+    $stmt = db()->query('SELECT rp.*, t.name AS type_name, t.object_id AS type_object_id
+        FROM rate_periods rp
         LEFT JOIN room_types t ON t.id = rp.room_type_id
         ORDER BY rp.date_from DESC, rp.priority DESC, rp.id DESC');
     $periods = $stmt->fetchAll();
-    if ($locationSel !== null) {
-        $typeIds = array_map(static fn(array $t): int => (int)$t['id'], $types);
-        $periods = array_values(array_filter($periods, static fn(array $p): bool =>
-            $typeIds === [] || in_array((int)($p['room_type_id'] ?? 0), $typeIds, true)));
+    foreach ($periods as &$p) {
+        // Период относится к локации категории, к своей location_id или глобален.
+        $p['loc'] = (int)($p['room_type_id'] ?? 0) > 0
+            ? ($objectLocation[(int)$p['type_object_id']] ?? 0)
+            : (int)($p['location_id'] ?? 0);
     }
+    unset($p);
+
+    $locations = locations_available();
+    if ($locationSel !== null) {
+        $types = array_values(array_filter($types, static fn(array $t): bool =>
+            ($objectLocation[(int)$t['object_id']] ?? 0) === $locationSel));
+        // Периоды выбранной локации + глобальные (они влияют и на её цены).
+        $periods = array_values(array_filter($periods, static fn(array $p): bool =>
+            (int)$p['loc'] === $locationSel || ((int)($p['room_type_id'] ?? 0) === 0 && (int)$p['loc'] === 0)));
+    }
+
+    $groups = [];
+    foreach ($locations as $loc) {
+        $locId = (int)$loc['id'];
+        if ($locationSel !== null && $locId !== $locationSel) {
+            continue;
+        }
+        $locTypes = array_values(array_filter($types, static fn(array $t): bool =>
+            ($objectLocation[(int)$t['object_id']] ?? 0) === $locId));
+        $locPeriods = array_values(array_filter($periods, static fn(array $p): bool =>
+            (int)$p['loc'] === $locId));
+        $groups[] = ['id' => $locId, 'name' => (string)$loc['name'], 'types' => $locTypes, 'periods' => $locPeriods];
+    }
+    $globalPeriods = array_values(array_filter($periods, static fn(array $p): bool =>
+        (int)($p['room_type_id'] ?? 0) === 0 && (int)$p['loc'] === 0));
+
     view('rates', [
         'periods' => $periods,
+        'groups' => $groups,
+        'globalPeriods' => $globalPeriods,
         'types' => $types,
-        'locations' => locations_available(),
+        'locations' => $locations,
         'locationSel' => $locationSel,
     ]);
 }

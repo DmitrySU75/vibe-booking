@@ -99,6 +99,7 @@ return [
     "CREATE TABLE IF NOT EXISTS rate_periods (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         room_type_id INT UNSIGNED NULL,
+        location_id INT UNSIGNED NULL,
         name VARCHAR(120) NOT NULL DEFAULT '',
         date_from DATE NOT NULL,
         date_to DATE NOT NULL,
@@ -106,7 +107,8 @@ return [
         min_stay TINYINT UNSIGNED NOT NULL DEFAULT 1,
         priority INT NOT NULL DEFAULT 10,
         KEY idx_rp_dates (date_from, date_to),
-        KEY idx_rp_type (room_type_id)
+        KEY idx_rp_type (room_type_id),
+        KEY idx_rp_location (location_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
     "CREATE TABLE IF NOT EXISTS guests (
