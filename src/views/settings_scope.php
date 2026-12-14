@@ -33,20 +33,30 @@
 <?php if ($ctx['scope'] === 'location'): ?>
     <section class="card">
         <h2>Почта</h2>
-        <p class="muted small">Письма гостям этой локации уходят только через этот ящик. Пусто — почта у локации выключена.</p>
+        <p class="muted small">Письма гостям этой локации уходят только через этот ящик.
+            Яндекс: <code>smtp.yandex.ru</code>, порт <code>465</code>, SSL, пароль приложения.
+            Mail.ru: <code>smtp.mail.ru</code>, порт <code>465</code>, SSL.</p>
         <form class="stack" method="post" action="/settings/scope/save">
             <?= csrf_field() ?><?= $hidden ?>
             <input type="hidden" name="section" value="mail">
-            <label>SMTP-хост<input name="mail_host" value="<?= e((string)($values['mail']['host'] ?? '')) ?>" maxlength="160" placeholder="smtp.yandex.ru"></label>
-            <label>Порт<input name="mail_port" type="number" value="<?= (int)($values['mail']['port'] ?? 587) ?>" min="1" max="65535"></label>
-            <label>Пользователь<input name="mail_user" value="<?= e((string)($values['mail']['user'] ?? '')) ?>" maxlength="160"></label>
-            <label>Пароль<input name="mail_pass" type="password" value="" maxlength="200" placeholder="<?= !empty($values['mail']['pass']) ? 'сохранён, оставьте пустым' : '' ?>"></label>
-            <label>Адрес отправителя<input name="mail_from" value="<?= e((string)($values['mail']['from'] ?? '')) ?>" maxlength="160"></label>
+            <?php $mailEnabled = array_key_exists('enabled', $values['mail'])
+                ? !empty($values['mail']['enabled'])
+                : (!empty($values['mail']['host']) && !empty($values['mail']['from_email'] ?? ($values['mail']['from'] ?? ''))); ?>
+            <label class="check"><input type="checkbox" name="mail_enabled" value="1" <?= $mailEnabled ? 'checked' : '' ?>> отправка писем включена</label>
+            <div class="form-grid">
+                <label>SMTP-хост<input name="mail_host" value="<?= e((string)($values['mail']['host'] ?? '')) ?>" maxlength="160" placeholder="smtp.yandex.ru"></label>
+                <label>Порт<input name="mail_port" type="number" value="<?= (int)($values['mail']['port'] ?? 465) ?>" min="1" max="65535"></label>
+            </div>
+            <label>Пользователь (обычно e-mail)<input name="mail_user" value="<?= e((string)($values['mail']['username'] ?? ($values['mail']['user'] ?? ''))) ?>" maxlength="160"></label>
+            <label>Пароль (пароль приложения)<input name="mail_pass" type="password" value="" maxlength="200" autocomplete="new-password" placeholder="<?= !empty($values['mail']['password'] ?? ($values['mail']['pass'] ?? '')) ? 'сохранён, оставьте пустым' : '' ?>"></label>
+            <label>Адрес отправителя<input name="mail_from" value="<?= e((string)($values['mail']['from_email'] ?? ($values['mail']['from'] ?? ''))) ?>" maxlength="160" placeholder="booking@ваш-домен.ru"></label>
             <label>Имя отправителя<input name="mail_from_name" value="<?= e((string)($values['mail']['from_name'] ?? '')) ?>" maxlength="160"></label>
+            <label>E-mail администратора для уведомлений<input name="mail_admin_email" type="email" value="<?= e((string)($values['mail']['admin_email'] ?? '')) ?>" maxlength="160"></label>
             <label>Шифрование
                 <select name="mail_secure">
-                    <option value="tls" <?= ($values['mail']['secure'] ?? 'tls') === 'tls' ? 'selected' : '' ?>>TLS</option>
-                    <option value="ssl" <?= ($values['mail']['secure'] ?? '') === 'ssl' ? 'selected' : '' ?>>SSL</option>
+                    <option value="ssl" <?= ($values['mail']['secure'] ?? 'ssl') === 'ssl' ? 'selected' : '' ?>>SSL (порт 465)</option>
+                    <option value="tls" <?= ($values['mail']['secure'] ?? '') === 'tls' ? 'selected' : '' ?>>STARTTLS (порт 587)</option>
+                    <option value="none" <?= ($values['mail']['secure'] ?? '') === 'none' ? 'selected' : '' ?>>Без шифрования (порт 25)</option>
                 </select>
             </label>
             <button class="btn" type="submit">Сохранить почту</button>
@@ -235,8 +245,18 @@
 <section class="card">
     <h2>Проверка почты</h2>
     <form class="row" method="post" action="/settings/mail-test">
-        <?= csrf_field() ?>
-        <label>Кому отправить<input type="email" name="to" placeholder="адрес из настроек"></label>
+        <?= csrf_field() ?><?= $hidden ?>
+        <?php if ($ctx['scope'] !== 'location'): ?>
+            <label>Ящик локации
+                <select name="loc">
+                    <option value="0">Первая настроенная</option>
+                    <?php foreach ($locations as $loc): ?>
+                        <option value="<?= (int)$loc['id'] ?>" <?= (int)$ctx['location_id'] === (int)$loc['id'] ? 'selected' : '' ?>><?= e($loc['name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+        <?php endif; ?>
+        <label>Кому отправить<input type="email" name="to" placeholder="адрес администратора"></label>
         <button class="btn btn-ghost" type="submit">Отправить тестовое письмо</button>
     </form>
 </section>

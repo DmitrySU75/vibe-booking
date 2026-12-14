@@ -17,6 +17,14 @@ function mail_config(?int $locationId = null): array
     }
     $raw = json_decode((string)($stored ?? '{}'), true);
     $cfg = is_array($raw) ? $raw : [];
+    // Совместимость со старыми ключами формы (user/pass/from) и новыми (username/password/from_email).
+    $cfg['username'] = (string)($cfg['username'] ?? ($cfg['user'] ?? ''));
+    $cfg['password'] = (string)($cfg['password'] ?? ($cfg['pass'] ?? ''));
+    $cfg['from_email'] = (string)($cfg['from_email'] ?? ($cfg['from'] ?? ''));
+    if (!array_key_exists('enabled', $cfg)) {
+        // Форма раньше не имела флажка «включено»: заполненный ящик считаем активным.
+        $cfg['enabled'] = ($cfg['host'] ?? '') !== '' && $cfg['from_email'] !== '';
+    }
     return array_merge([
         'enabled'    => false,
         'host'       => '',
@@ -30,6 +38,24 @@ function mail_config(?int $locationId = null): array
         'events'     => [],
         'templates'  => [],
     ], $cfg);
+}
+
+/** Ящик первой локации с заполненным SMTP (для тестового письма без выбора локации). */
+function mail_first_configured_location(): int
+{
+    try {
+        $ids = db()->query('SELECT DISTINCT scope_id FROM setting_values WHERE scope_type = \'location\' AND `key` = \'mail\' ORDER BY scope_id')
+            ->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($ids as $id) {
+            $cfg = mail_config((int)$id);
+            if (!empty($cfg['host']) && !empty($cfg['from_email'])) {
+                return (int)$id;
+            }
+        }
+    } catch (Throwable $e) {
+        // нет таблицы — вернём 0
+    }
+    return 0;
 }
 
 function smtp_read($fp, array $expect = [220]): array

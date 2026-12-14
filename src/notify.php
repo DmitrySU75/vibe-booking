@@ -52,9 +52,9 @@ function notify_default_templates(): array
     ];
 }
 
-function notify_templates(): array
+function notify_templates(?int $locationId = null): array
 {
-    $cfg = mail_config();
+    $cfg = mail_config($locationId);
     $custom = is_array($cfg['templates'] ?? null) ? $cfg['templates'] : [];
     $out = notify_default_templates();
     foreach ($custom as $event => $byAudience) {
@@ -73,9 +73,9 @@ function notify_templates(): array
     return $out;
 }
 
-function notify_enabled(string $event, string $audience): bool
+function notify_enabled(string $event, string $audience, ?int $locationId = null): bool
 {
-    $cfg = mail_config();
+    $cfg = mail_config($locationId);
     if (empty($cfg['enabled'])) {
         return false;
     }
@@ -86,6 +86,27 @@ function notify_enabled(string $event, string $audience): bool
             || in_array($event, ['booking_created', 'booking_cancelled'], true);
     }
     return !empty($events[$event][$audience]);
+}
+
+/** Локация брони: по направлению номера, иначе по профилю объекта. */
+function booking_location_id(int $bookingId): int
+{
+    if ($bookingId <= 0) {
+        return 0;
+    }
+    $stmt = db()->prepare('SELECT d.location_id, o.location_id AS object_location_id
+        FROM bookings b
+        LEFT JOIN rooms r ON r.id = b.room_id
+        LEFT JOIN directions d ON d.id = r.direction_id
+        LEFT JOIN room_types t ON t.id = b.room_type_id
+        LEFT JOIN objects o ON o.id = t.object_id
+        WHERE b.id = ?');
+    $stmt->execute([$bookingId]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return 0;
+    }
+    return (int)($row['location_id'] ?? 0) ?: (int)($row['object_location_id'] ?? 0);
 }
 
 function booking_notify_vars(array $b): array
@@ -109,6 +130,19 @@ function booking_notify_vars(array $b): array
     }
     $info = $GLOBALS['APP_CONFIG']['info'] ?? [];
     $hotel = (string)($info['hotel_name'] ?? ($GLOBALS['APP_CONFIG']['hotel_name'] ?? 'Отель'));
+    $phoneHotel = (string)($info['phone'] ?? '');
+    $locId = (int)($b['location_id'] ?? 0) ?: booking_location_id((int)($b['id'] ?? 0));
+    if ($locId > 0 && function_exists('setting_eff')) {
+        $titles = json_decode((string)(setting_eff('hotel_titles', $locId)['value'] ?? '{}'), true);
+        if (is_array($titles)) {
+            if (!empty($titles['name'])) {
+                $hotel = (string)$titles['name'];
+            }
+            if (!empty($titles['phone'])) {
+                $phoneHotel = (string)$titles['phone'];
+            }
+        }
+    }
     return [
         'code'        => (string)($b['code'] ?? ''),
         'guest'       => $guestName !== '' ? $guestName : 'гость',
@@ -129,7 +163,7 @@ function booking_notify_vars(array $b): array
         'source'      => (string)($b['source'] ?? ''),
         'comment'     => trim((string)($b['comment'] ?? '')) !== '' ? 'Комментарий: ' . $b['comment'] : '',
         'hotel'       => $hotel,
-        'phone_hotel' => (string)($info['phone'] ?? ''),
+        'phone_hotel' => $phoneHotel,
     ];
 }
 
@@ -145,8 +179,9 @@ function notify_event(string $event, int $bookingId): void
     if (!$b) {
         return;
     }
-    $cfg = mail_config();
-    $templates = notify_templates();
+    $locationId = booking_location_id($bookingId) ?: null;
+    $cfg = mail_config($locationId);
+    $templates = notify_templates($locationId);
     $vars = booking_notify_vars($b);
     $recipients = [
         'guest' => (string)($b['email'] ?? ''),
@@ -160,7 +195,7 @@ function notify_event(string $event, int $bookingId): void
         if ($to === '' || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
             continue;
         }
-        if (!notify_enabled($event, $audience)) {
+        if (!notify_enabled($event, $audience, $locationId)) {
             continue;
         }
         // повторная оплата допустима, остальные уведомления — один раз
@@ -203,13 +238,7 @@ function notify_dispatch(int $limit = 50): array
         // Письмо уходит через ящик локации, к которой относится бронь.
         $cfgRow = $cfg;
         if ((int)($row['booking_id'] ?? 0) > 0) {
-            $loc = db()->prepare('SELECT l.id FROM bookings b
-                JOIN rooms r ON r.id = b.room_id
-                JOIN directions d ON d.id = r.direction_id
-                JOIN locations l ON l.id = d.location_id
-                WHERE b.id = ?');
-            $loc->execute([(int)$row['booking_id']]);
-            $locId = (int)$loc->fetchColumn();
+            $locId = booking_location_id((int)$row['booking_id']);
             if ($locId > 0) {
                 $cfgRow = mail_config($locId);
             }

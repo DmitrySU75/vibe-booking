@@ -136,15 +136,28 @@ function action_settings_scope_save(): void
     $key = null;
     if ($section === 'mail') {
         $key = 'mail';
+        $prevRaw = setting_value_at($targetType, $targetId, 'mail');
+        $prev = json_decode((string)($prevRaw ?? '{}'), true);
+        $prev = is_array($prev) ? $prev : [];
+        $pass = (string)post('mail_pass');
+        if ($pass === '') {
+            $pass = (string)($prev['password'] ?? ($prev['pass'] ?? ''));
+        }
         $payload = [
-            'host' => mb_substr(post('mail_host'), 0, 160),
-            'port' => post_int('mail_port', 587),
-            'user' => mb_substr(post('mail_user'), 0, 160),
-            'pass' => mb_substr(post('mail_pass'), 0, 200),
-            'from' => mb_substr(post('mail_from'), 0, 160),
-            'from_name' => mb_substr(post('mail_from_name'), 0, 160),
-            'secure' => post('mail_secure', 'tls') === 'ssl' ? 'ssl' : 'tls',
+            'enabled'    => post('mail_enabled') === '1',
+            'host'       => mb_substr(post('mail_host'), 0, 160),
+            'port'       => post_int('mail_port', 465),
+            'secure'     => in_array(post('mail_secure'), ['ssl', 'tls', 'none'], true) ? post('mail_secure') : 'ssl',
+            'username'   => mb_substr(post('mail_user'), 0, 160),
+            'password'   => mb_substr($pass, 0, 200),
+            'from_email' => mb_substr(post('mail_from'), 0, 160),
+            'from_name'  => mb_substr(post('mail_from_name'), 0, 160),
+            'admin_email'=> mb_substr(post('mail_admin_email'), 0, 160),
         ];
+        if ($payload['from_email'] !== '' && !filter_var($payload['from_email'], FILTER_VALIDATE_EMAIL)) {
+            flash('error', 'Адрес отправителя должен быть корректным e-mail.');
+            redirect(settings_scope_redirect($scope, $locationId, $directionId));
+        }
     } elseif ($section === 'one_c') {
         $key = 'one_c';
         $payload = [

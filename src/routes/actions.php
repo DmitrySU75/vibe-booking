@@ -977,7 +977,8 @@ function action_settings_b24_test(): void
 
 function action_mail_test(): void
 {
-    $cfg = mail_config();
+    $locId = post_int('loc') ?: mail_first_configured_location();
+    $cfg = mail_config($locId > 0 ? $locId : null);
     $to = trim((string)post('to'));
     if ($to === '') {
         $to = (string)($cfg['admin_email'] ?? '');
@@ -986,11 +987,21 @@ function action_mail_test(): void
         flash('error', 'Укажите корректный адрес для проверки.');
         redirect('/settings');
     }
+    if (empty($cfg['enabled'])) {
+        flash('error', 'Почта этой локации выключена: отметьте «отправка писем включена» в настройках локации.');
+        redirect('/settings');
+    }
     $hotel = (string)($GLOBALS['APP_CONFIG']['info']['hotel_name'] ?? 'Отель');
+    if ($locId > 0) {
+        $titles = json_decode((string)(setting_eff('hotel_titles', $locId)['value'] ?? '{}'), true);
+        if (!empty($titles['name'])) {
+            $hotel = (string)$titles['name'];
+        }
+    }
     $res = mail_send($cfg, $to, 'Проверка почты — ' . $hotel,
         "Это тестовое письмо из системы бронирования.\n\nЕсли вы его получили — SMTP настроен верно.\n\n" . date('d.m.Y H:i'));
     if ($res['ok']) {
-        flash('success', 'Тестовое письмо отправлено на ' . $to . '. Проверьте ящик и папку «Спам».');
+        flash('success', 'Тестовое письмо отправлено на ' . $to . ' через ' . (string)$cfg['host'] . '. Проверьте ящик и папку «Спам».');
     } else {
         flash('error', 'Письмо не ушло: ' . $res['error']);
     }
