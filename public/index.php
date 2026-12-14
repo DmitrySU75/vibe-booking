@@ -260,6 +260,24 @@ function dispatch(string $method, string $path): void
         action_group_cancel((int)$m[1]);
         return;
     }
+    if (preg_match('#^/groups/(\d+)/update$#', $path, $m) && $method === 'POST') {
+        require_perm('booking.edit');
+        csrf_check();
+        action_group_update((int)$m[1]);
+        return;
+    }
+    if (preg_match('#^/groups/(\d+)/status$#', $path, $m) && $method === 'POST') {
+        require_perm('booking.edit');
+        csrf_check();
+        action_group_status((int)$m[1]);
+        return;
+    }
+    if (preg_match('#^/groups/(\d+)/pay$#', $path, $m) && $method === 'POST') {
+        require_perm('payment.edit');
+        csrf_check();
+        action_group_payment((int)$m[1]);
+        return;
+    }
     if (preg_match('#^/groups/(\d+)/item-add$#', $path, $m) && $method === 'POST') {
         require_perm('booking.edit');
         csrf_check();

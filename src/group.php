@@ -259,27 +259,24 @@ function group_status_aggregate(array $statuses): string
         return 'DRAFT';
     }
     $statuses = array_values(array_map('strval', $statuses));
-    $unique = array_values(array_unique($statuses));
-    if ($unique === ['CANCELLED']) {
-        return 'CANCELLED';
-    }
-    if ($unique === ['CHECKOUT']) {
-        return 'CLOSED';
-    }
     $active = array_values(array_filter($statuses, static fn(string $s): bool => $s !== 'CANCELLED'));
     if (!$active) {
         return 'CANCELLED';
     }
+    // Все живые позиции выехали — заявка закрыта, даже если часть позиций отменялась.
+    if (array_values(array_unique($active)) === ['CHECKOUT']) {
+        return 'CLOSED';
+    }
     if (count($active) !== count($statuses)) {
         return 'PARTIAL';
     }
-    if (in_array('CHECKIN', $statuses, true)) {
+    if (in_array('CHECKIN', $active, true)) {
         return 'CHECKIN';
     }
-    if (in_array('AWAITING', $statuses, true)) {
+    if (in_array('AWAITING', $active, true)) {
         return 'AWAITING';
     }
-    if (in_array('PENDING', $statuses, true)) {
+    if (in_array('PENDING', $active, true)) {
         return 'PENDING';
     }
     return 'CONFIRMED';
@@ -315,6 +312,55 @@ function group_items(int $groupId): array
     return $stmt->fetchAll();
 }
 
+/** Подписи статусов группы для интерфейса. */
+function group_statuses(): array
+{
+    return array_merge($GLOBALS['APP_CONFIG']['booking_statuses'] ?? [], [
+        'DRAFT'   => 'Черновик',
+        'PARTIAL' => 'Часть снята',
+        'CLOSED'  => 'Закрыта',
+    ]);
+}
+
+/** Сумма оплат по живым позициям группы. */
+function group_paid(int $groupId): float
+{
+    $stmt = db()->prepare("SELECT COALESCE(SUM(p.amount), 0) FROM payments p
+        JOIN bookings b ON b.id = p.booking_id
+        WHERE b.group_id = ? AND b.status <> 'CANCELLED' AND p.status = 'PAID'");
+    $stmt->execute([$groupId]);
+    return (float)$stmt->fetchColumn();
+}
+
+/** Приостановка промежуточных пересчётов (пакетная оплата группы). */
+function group_recalc_suspend(bool $on): void
+{
+    $GLOBALS['GROUP_RECALC_SUSPEND'] = $on;
+}
+
+/**
+ * Пересчёт группы по позиции: вызывается из доменных операций брони,
+ * чтобы шапка группы не устаревала при правках из шахматки или карточки брони.
+ */
+function group_recalc_for_booking(int $bookingId): void
+{
+    if (!empty($GLOBALS['GROUP_RECALC_SUSPEND'])) {
+        return;
+    }
+    $stmt = db()->prepare('SELECT group_id FROM bookings WHERE id = ?');
+    $stmt->execute([$bookingId]);
+    $groupId = (int)($stmt->fetchColumn() ?: 0);
+    if ($groupId > 0) {
+        group_recalc($groupId);
+    }
+}
+
+/** Доля позиции в итоге группы с учётом скидки. */
+function group_position_share(array $item, float $discountPct): float
+{
+    return round((float)$item['total'] * (1 - max(0.0, $discountPct) / 100), 2);
+}
+
 /**
  * Пересчёт группы: суммы, требуемая предоплата и статус-агрегат.
  * Всегда вызывается после изменения состава или статуса позиции.
@@ -346,6 +392,174 @@ function group_recalc(int $groupId): void
     $status = group_status_aggregate($statuses);
     $stmt = db()->prepare('UPDATE booking_groups SET total = ?, prepay_required = ?, status = ?, updated_at = NOW() WHERE id = ?');
     $stmt->execute([$total, min($prepay, $total), $status, $groupId]);
+
+    // В CRM уходит одна сделка на всю группу — обновляем её любым событием.
+    if (function_exists('b24_crm_ready') && b24_crm_ready()) {
+        b24_push_group('group_updated', $groupId);
+    }
+}
+
+/**
+ * Редактирование шапки группы: скидка, комментарий, гость.
+ * Смена гостя переносится и на живые позиции.
+ */
+function group_update(int $groupId, array $data, string $user): array
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        return ['ok' => false, 'error' => 'Заявка не найдена.'];
+    }
+    if (in_array((string)$group['status'], ['CANCELLED', 'CLOSED'], true)) {
+        return ['ok' => false, 'error' => 'Отменённую или закрытую заявку нельзя редактировать.'];
+    }
+    $discount = max(0.0, min(90.0, (float)($data['discount_pct'] ?? $group['discount_pct'])));
+    $comment = mb_substr((string)($data['comment'] ?? ''), 0, 300);
+    $guestId = !empty($data['guest_id']) ? (int)$data['guest_id'] : null;
+
+    db()->prepare('UPDATE booking_groups SET guest_id = ?, discount_pct = ?, comment = ?, updated_at = NOW() WHERE id = ?')
+        ->execute([$guestId, $discount, $comment, $groupId]);
+    if ((int)($group['guest_id'] ?? 0) !== (int)$guestId) {
+        db()->prepare("UPDATE bookings SET guest_id = ?, updated_at = NOW()
+            WHERE group_id = ? AND status <> 'CANCELLED'")->execute([$guestId, $groupId]);
+    }
+    audit_write([
+        'scope'     => 'booking_group',
+        'action'    => 'update',
+        'entity_id' => $groupId,
+        'new_value' => (string)json_encode(['discount_pct' => $discount, 'guest_id' => $guestId, 'comment' => $comment], JSON_UNESCAPED_UNICODE),
+    ]);
+    group_recalc($groupId);
+    return ['ok' => true];
+}
+
+/**
+ * Массовая смена статуса живых позиций группы.
+ */
+function group_set_status(int $groupId, string $status, string $user): array
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        return ['ok' => false, 'error' => 'Заявка не найдена.'];
+    }
+    if (!isset($GLOBALS['APP_CONFIG']['booking_statuses'][$status])) {
+        return ['ok' => false, 'error' => 'Неизвестный статус.'];
+    }
+    if ($status === 'CANCELLED') {
+        return group_cancel($groupId, 'Массовая смена статуса', $user);
+    }
+    if (in_array((string)$group['status'], ['CANCELLED', 'CLOSED'], true)) {
+        return ['ok' => false, 'error' => 'Заявка отменена или закрыта.'];
+    }
+    $items = group_items($groupId);
+    foreach ($items as $item) {
+        $old = (string)$item['status'];
+        if ($old === 'CANCELLED' || $old === $status) {
+            continue;
+        }
+        db()->prepare('UPDATE bookings SET status = ?, updated_at = NOW() WHERE id = ?')
+            ->execute([$status, (int)$item['id']]);
+        booking_log((int)$item['id'], $user, 'status', ['status' => $status, 'via' => 'group']);
+        audit_write([
+            'scope'     => 'booking',
+            'action'    => 'status',
+            'entity_id' => (int)$item['id'],
+            'field'     => 'status',
+            'old_value' => $old,
+            'new_value' => $status,
+        ]);
+        one_c_push('booking_updated', booking_get((int)$item['id']));
+    }
+    group_recalc($groupId);
+    return ['ok' => true];
+}
+
+/**
+ * Общая оплата группы: распределяется по живым позициям пропорционально
+ * остатку каждой позиции (с учётом скидки группы), копейки округления —
+ * на последнюю позицию. Ни одна позиция не получает больше её доли.
+ */
+function group_pay(int $groupId, float $amount, string $method, string $comment, string $user): array
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        return ['ok' => false, 'error' => 'Заявка не найдена.'];
+    }
+    if ((string)$group['status'] === 'CANCELLED') {
+        return ['ok' => false, 'error' => 'Отменённая заявка не принимает оплату.'];
+    }
+    if (!isset($GLOBALS['APP_CONFIG']['payment_methods'][$method])) {
+        $method = 'CASH';
+    }
+    if ($amount <= 0) {
+        return ['ok' => false, 'error' => 'Сумма должна быть больше нуля.'];
+    }
+
+    $discount = (float)($group['discount_pct'] ?? 0);
+    $items = array_values(array_filter(group_items($groupId), static fn(array $i): bool => $i['status'] !== 'CANCELLED'));
+    $remainingById = [];
+    $remainingTotal = 0.0;
+    foreach ($items as $item) {
+        $due = group_position_share($item, $discount);
+        $rem = max(0.0, round($due - booking_paid((int)$item['id']), 2));
+        $remainingById[(int)$item['id']] = $rem;
+        $remainingTotal = round($remainingTotal + $rem, 2);
+    }
+    if ($remainingTotal <= 0) {
+        return ['ok' => false, 'error' => 'Заявка уже оплачена полностью.'];
+    }
+    if ($amount > $remainingTotal + 0.01) {
+        return ['ok' => false, 'error' => 'Сумма больше остатка по группе (' . money($remainingTotal) . ').'];
+    }
+    $amount = min($amount, $remainingTotal);
+
+    $pdo = db();
+    $pdo->beginTransaction();
+    group_recalc_suspend(true);
+    try {
+        $left = $amount;
+        $lastId = 0;
+        foreach ($items as $item) {
+            if ($remainingById[(int)$item['id']] > 0) {
+                $lastId = (int)$item['id'];
+            }
+        }
+        foreach ($items as $item) {
+            $id = (int)$item['id'];
+            $rem = $remainingById[$id];
+            if ($rem <= 0) {
+                continue;
+            }
+            if ($id === $lastId) {
+                $pay = min($rem, $left);
+            } else {
+                $pay = min($rem, round($amount * $rem / $remainingTotal, 2));
+            }
+            if ($pay <= 0) {
+                continue;
+            }
+            $left = round($left - $pay, 2);
+            payment_add($id, $pay, $method, 'Группа ' . $group['code'] . ($comment !== '' ? ': ' . $comment : ''), $user);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        group_recalc_suspend(false);
+        app_log('group_pay failed', ['group_id' => $groupId, 'error' => $e->getMessage()]);
+        return ['ok' => false, 'error' => 'Не удалось провести оплату. Повторите попытку.'];
+    }
+    group_recalc_suspend(false);
+    group_recalc($groupId);
+    if (function_exists('b24_crm_ready') && b24_crm_ready()) {
+        b24_push_group('group_payment', $groupId, [
+            'amount'          => $amount,
+            'method'          => $method,
+            'payment_comment' => $comment,
+            'paid'            => group_paid($groupId),
+        ]);
+    }
+    return ['ok' => true];
 }
 
 /**
@@ -544,7 +758,8 @@ function group_remove_item(int $groupId, int $bookingId, string $user): array
     if (!$found) {
         return ['ok' => false, 'error' => 'Позиция не найдена в этой заявке.'];
     }
-    if (count($items) <= 1) {
+    $aliveCount = count(array_filter($items, static fn(array $i): bool => $i['status'] !== 'CANCELLED'));
+    if ($aliveCount <= 1) {
         return ['ok' => false, 'error' => 'Последнюю позицию снимать нельзя — отмените заявку целиком.'];
     }
     $res = booking_cancel($bookingId, 'Снята позиция из групповой заявки', $user);

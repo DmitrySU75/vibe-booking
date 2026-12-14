@@ -27,14 +27,16 @@ function page_group_new(): void
     }
     $locationId = q_int('location');
     $directionId = q_int('direction');
+    $timeFrom = valid_time(q('time_from')) ?? '12:00';
+    $timeTo = valid_time(q('time_to')) ?? '14:00';
 
     $rooms = rooms_all(true, $locationId ?: null, $directionId ?: null);
     foreach ($rooms as &$room) {
         $room['price'] = $kind === 'HOUR'
-            ? hourly_price($room, '12:00', '14:00')
+            ? hourly_price($room, $timeFrom, $timeTo)
             : stay_total((int)$room['room_type_id'], $dateIn, $dateOut);
         $room['free'] = $kind === 'HOUR'
-            ? !hourly_conflicts((int)$room['id'], $dateIn, '12:00', '14:00')
+            ? !hourly_conflicts((int)$room['id'], $dateIn, $timeFrom, $timeTo)
             : room_is_free((int)$room['id'], $dateIn, $dateOut);
     }
     unset($room);
@@ -43,6 +45,8 @@ function page_group_new(): void
         'title'       => 'Новая групповая заявка',
         'active'      => 'bookings',
         'kind'        => $kind,
+        'timeFrom'    => $timeFrom,
+        'timeTo'      => $timeTo,
         'dateIn'      => $dateIn,
         'dateOut'     => $dateOut,
         'rooms'       => $rooms,
@@ -145,6 +149,48 @@ function page_group(int $groupId): void
         'rooms'  => rooms_all(true),
         'guest'  => !empty($group['guest_id']) ? guest_get((int)$group['guest_id']) : null,
     ]);
+}
+
+function action_group_update(int $groupId): void
+{
+    $guestId = null;
+    $lastName = trim(post('last_name'));
+    $phone = trim(post('phone'));
+    if ($lastName !== '' || $phone !== '') {
+        $guestId = group_find_or_create_guest([
+            'last_name'  => $lastName !== '' ? $lastName : 'Гость',
+            'first_name' => trim(post('first_name')),
+            'phone'      => $phone,
+            'email'      => trim(post('email')),
+        ]);
+    }
+    $res = group_update($groupId, [
+        'guest_id'     => $guestId,
+        'discount_pct' => post_float('discount_pct'),
+        'comment'      => post('comment'),
+    ], user_label());
+    flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Заявка сохранена.' : (string)$res['error']);
+    redirect('/groups/' . $groupId);
+}
+
+function action_group_status(int $groupId): void
+{
+    $res = group_set_status($groupId, post('status'), user_label());
+    flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Статус позиций обновлён.' : (string)$res['error']);
+    redirect('/groups/' . $groupId);
+}
+
+function action_group_payment(int $groupId): void
+{
+    $res = group_pay(
+        $groupId,
+        post_float('amount'),
+        post('method', 'CASH'),
+        post('comment'),
+        user_label()
+    );
+    flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Оплата распределена по позициям.' : (string)$res['error']);
+    redirect('/groups/' . $groupId);
 }
 
 function action_group_cancel(int $groupId): void

@@ -1,10 +1,16 @@
-<?php $active = 'bookings'; ?>
+<?php $active = 'groups'; ?>
 <header class="topbar">
     <div>
         <h1>Новая групповая заявка</h1>
         <p class="muted">Отметьте активы — они займутся одной операцией.</p>
     </div>
-    <a class="btn btn-ghost" href="/groups">К списку</a>
+    <div class="row">
+        <div class="tabs">
+            <a class="tab <?= $kind === 'NIGHT' ? 'active' : '' ?>" href="/groups/new?kind=night&in=<?= e($dateIn) ?>">Сутки</a>
+            <a class="tab <?= $kind === 'HOUR' ? 'active' : '' ?>" href="/groups/new?kind=hour&in=<?= e($dateIn) ?>">Часы</a>
+        </div>
+        <a class="btn btn-ghost" href="/groups">К списку</a>
+    </div>
 </header>
 
 <form class="card filters" method="get" action="/groups/new">
@@ -12,6 +18,9 @@
     <label>Заезд <input type="date" name="in" value="<?= e($dateIn) ?>"></label>
     <?php if ($kind === 'NIGHT'): ?>
         <label>Выезд <input type="date" name="out" value="<?= e($dateOut) ?>"></label>
+    <?php else: ?>
+        <label>Время с <input type="time" name="time_from" value="<?= e($timeFrom ?? '12:00') ?>"></label>
+        <label>Время до <input type="time" name="time_to" value="<?= e($timeTo ?? '14:00') ?>"></label>
     <?php endif; ?>
     <label>Локация
         <select name="location">
@@ -37,6 +46,10 @@
     <input type="hidden" name="kind" value="<?= e($kind) ?>">
     <input type="hidden" name="date_in" value="<?= e($dateIn) ?>">
     <input type="hidden" name="date_out" value="<?= e($dateOut) ?>">
+    <?php if ($kind === 'HOUR'): ?>
+        <input type="hidden" name="time_from" value="<?= e($timeFrom ?? '12:00') ?>">
+        <input type="hidden" name="time_to" value="<?= e($timeTo ?? '14:00') ?>">
+    <?php endif; ?>
 
     <?php if (!$rooms): ?>
         <p class="empty">Нет активов под выбранные условия.</p>

@@ -259,6 +259,9 @@ function action_booking_status(int $id): void
             if (function_exists('b24_push')) {
                 b24_push('booking_updated', booking_get($id));
             }
+            if (function_exists('group_recalc_for_booking')) {
+                group_recalc_for_booking($id);
+            }
         }
         flash('success', 'Статус брони обновлён.');
     }
@@ -289,6 +292,12 @@ function action_booking_payment(int $id): void
         redirect('/booking/' . $id);
     }
     $remaining = max(0.0, (float)$booking['total'] - booking_paid($id));
+    if ((int)($booking['group_id'] ?? 0) > 0 && function_exists('group_get')) {
+        $grp = group_get((int)$booking['group_id']);
+        if ($grp) {
+            $remaining = max(0.0, round(group_position_share($booking, (float)$grp['discount_pct']) - booking_paid($id), 2));
+        }
+    }
     if ($amount > $remaining + 0.01) {
         flash('error', 'Сумма больше остатка к оплате (' . money($remaining) . '). Проверьте ввод.');
         redirect('/booking/' . $id);

@@ -936,6 +936,9 @@ function booking_update(int $id, array $data, string $user): array
         if (function_exists('b24_push')) {
             b24_push('booking_updated', booking_get($id));
         }
+        if (function_exists('group_recalc_for_booking')) {
+            group_recalc_for_booking($id);
+        }
         return ['ok' => true];
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -958,6 +961,9 @@ function booking_cancel(int $id, string $reason, string $user): array
     outbox_push('booking.cancelled', ['id' => $id, 'code' => $booking['code']]);
     if (function_exists('b24_push')) {
         b24_push('booking_cancelled', booking_get($id));
+    }
+    if (function_exists('group_recalc_for_booking')) {
+        group_recalc_for_booking($id);
     }
     return ['ok' => true];
 }
@@ -1180,6 +1186,9 @@ function payment_add(int $bookingId, float $amount, string $method, string $comm
     $stmt->execute([$bookingId, $paid]);
     if ($stmt->rowCount() > 0) {
         booking_log($bookingId, $user, 'status', ['status' => 'CONFIRMED', 'reason' => 'prepay_paid']);
+    }
+    if (function_exists('group_recalc_for_booking')) {
+        group_recalc_for_booking($bookingId);
     }
 }
 

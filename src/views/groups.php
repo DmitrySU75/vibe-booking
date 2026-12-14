@@ -1,4 +1,4 @@
-<?php $active = 'bookings'; ?>
+<?php $active = 'groups'; ?>
 <header class="topbar">
     <div>
         <h1>Групповые заявки</h1>
@@ -24,7 +24,7 @@
                 <td class="mono"><?= e(dd((string)$g['date_in'])) ?> → <?= e(dd((string)$g['date_out'])) ?></td>
                 <td><?= (int)$g['items_count'] ?></td>
                 <td><?= e(money((float)$g['total'])) ?></td>
-                <td><span class="badge"><?= e($g['status']) ?></span></td>
+                <td><span class="pill st-<?= e($g['status']) ?>"><?= e(group_statuses()[$g['status']] ?? $g['status']) ?></span></td>
                 <td><a class="link" href="/groups/<?= (int)$g['id'] ?>">Открыть</a></td>
             </tr>
         <?php endforeach; ?>

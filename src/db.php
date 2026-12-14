@@ -389,6 +389,10 @@ function db_upgrade(PDO $pdo): void
         'rate_periods' => [
             'location_id' => "INT UNSIGNED NULL",
         ],
+        'booking_groups' => [
+            'b24_entity_id'   => "INT UNSIGNED NULL",
+            'b24_entity_type' => "VARCHAR(8) NOT NULL DEFAULT ''",
+        ],
         'payments' => [
             'company_id'        => "INT UNSIGNED NULL",
             'payment_method_id' => "INT UNSIGNED NULL",
@@ -452,6 +456,10 @@ function db_upgrade(PDO $pdo): void
         ],
         'rate_periods' => [
             'location_id' => 'INTEGER NULL',
+        ],
+        'booking_groups' => [
+            'b24_entity_id'   => 'INTEGER NULL',
+            'b24_entity_type' => "TEXT NOT NULL DEFAULT ''",
         ],
         'payments' => [
             'company_id'        => 'INTEGER NULL',

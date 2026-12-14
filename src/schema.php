@@ -200,6 +200,8 @@ return [
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         code VARCHAR(16) NOT NULL UNIQUE,
         guest_id INT UNSIGNED NULL,
+        b24_entity_id INT UNSIGNED NULL,
+        b24_entity_type VARCHAR(8) NOT NULL DEFAULT '',
         location_id INT UNSIGNED NULL,
         direction_id INT UNSIGNED NULL,
         date_in DATE NOT NULL,

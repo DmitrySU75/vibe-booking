@@ -234,6 +234,15 @@ function b24_push(string $event, ?array $booking, array $extra = []): void
     if (!$booking || !b24_crm_ready()) {
         return;
     }
+    $groupId = (int)($booking['group_id'] ?? 0);
+    if ($groupId > 0) {
+        // Позиции группы не создают отдельные сделки: доменный хук
+        // пересчитывает шапку группы и ставит событие group_updated.
+        if ($event === 'payment_received') {
+            b24_push_group('group_payment', $groupId, $extra + ['paid' => group_paid($groupId)]);
+        }
+        return;
+    }
     try {
         db()->prepare("INSERT INTO b24_outbox (booking_id, event, payload, status, created_at)
             VALUES (?,?,?,'NEW',NOW())")
@@ -248,6 +257,161 @@ function b24_push(string $event, ?array $booking, array $extra = []): void
 function b24_phone_digits(string $phone): string
 {
     return (string)(preg_replace('/\D+/', '', $phone) ?? '');
+}
+
+/** Статус группы в терминах карты стадий CRM. */
+function b24_group_stage_status(string $groupStatus): string
+{
+    return match ($groupStatus) {
+        'CLOSED'  => 'CHECKOUT',
+        'PARTIAL' => 'CONFIRMED',
+        default   => $groupStatus,
+    };
+}
+
+/** Сборка полезной нагрузки по группе (позиции, гость, суммы). */
+function b24_group_payload(int $groupId, array $extra = []): ?array
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        return null;
+    }
+    $guest = !empty($group['guest_id']) ? guest_get((int)$group['guest_id']) : null;
+    $items = array_values(array_filter(group_items($groupId), static fn(array $i): bool => $i['status'] !== 'CANCELLED'));
+    $dateIn = '';
+    $dateOut = '';
+    $rooms = [];
+    $lines = [];
+    foreach ($items as $item) {
+        if ($dateIn === '' || $item['date_in'] < $dateIn) {
+            $dateIn = (string)$item['date_in'];
+        }
+        if ($dateOut === '' || $item['date_out'] > $dateOut) {
+            $dateOut = (string)$item['date_out'];
+        }
+        $rooms[] = (string)$item['room_name'];
+        $period = $item['kind'] === 'HOUR'
+            ? dd((string)$item['date_in']) . ' ' . $item['time_from'] . '–' . $item['time_to']
+            : dd((string)$item['date_in']) . ' → ' . dd((string)$item['date_out']);
+        $lines[] = $period . ': ' . $item['room_name'] . ' (' . $item['type_name'] . ') — ' . money((float)$item['total']);
+    }
+    return array_merge([
+        'event'           => 'group_updated',
+        'id'              => $groupId,
+        'code'            => (string)$group['code'],
+        'status'          => (string)$group['status'],
+        'date_in'         => $dateIn,
+        'date_out'        => $dateOut,
+        'kind'            => (string)($group['kind'] ?? 'NIGHT'),
+        'room'            => implode(', ', $rooms),
+        'room_type'       => count($items) . ' поз.',
+        'guest_id'        => (int)($group['guest_id'] ?? 0),
+        'guest_name'      => $guest ? trim((string)$guest['last_name'] . ' ' . (string)$guest['first_name']) : '',
+        'guest_last'      => (string)($guest['last_name'] ?? ''),
+        'guest_first'     => (string)($guest['first_name'] ?? ''),
+        'phone'           => (string)($guest['phone'] ?? ''),
+        'email'           => (string)($guest['email'] ?? ''),
+        'total'           => (float)$group['total'],
+        'paid'            => group_paid($groupId),
+        'comment'         => (string)($group['comment'] ?? ''),
+        'b24_entity_id'   => (int)($group['b24_entity_id'] ?? 0),
+        'b24_entity_type' => (string)($group['b24_entity_type'] ?? ''),
+        'group_lines'     => $lines,
+    ], $extra);
+}
+
+/** Поставить событие группы в очередь CRM. */
+function b24_push_group(string $event, int $groupId, array $extra = []): void
+{
+    if (!b24_crm_ready() || $groupId <= 0) {
+        return;
+    }
+    try {
+        $payload = b24_group_payload($groupId, array_merge(['event' => $event], $extra));
+        if ($payload === null) {
+            return;
+        }
+        db()->prepare("INSERT INTO b24_outbox (booking_id, event, payload, status, created_at)
+            VALUES (NULL,?,?,'NEW',NOW())")
+            ->execute([$event, json_encode($payload, JSON_UNESCAPED_UNICODE)]);
+    } catch (Throwable $e) {
+        app_log('b24 group push failed', ['event' => $event, 'group_id' => $groupId, 'error' => $e->getMessage()]);
+    }
+}
+
+/** Создать или обновить сделку/лид на группу целиком. */
+function b24_sync_group_entity(array $p): int
+{
+    $mode = b24_entity_mode();
+    b24_ensure_fields($mode);
+    $contactId = $mode === 'deal' ? b24_sync_contact($p) : 0;
+    $fields = b24_entity_fields($mode, $p, $contactId);
+    $fields['TITLE'] = 'Группа ' . (string)($p['code'] ?? '')
+        . ((string)($p['guest_name'] ?? '') !== '' ? ' — ' . (string)$p['guest_name'] : '');
+    $prefix = $mode === 'lead' ? 'crm.lead' : 'crm.deal';
+
+    $entityId = (int)($p['b24_entity_id'] ?? 0);
+    if ($entityId <= 0) {
+        $r = b24_call($prefix . '.list', [
+            'FILTER' => ['UF_CRM_BOOKING_CODE' => (string)($p['code'] ?? '')],
+            'SELECT' => ['ID'],
+            'start'  => 0,
+        ]);
+        if ($r['ok'] && is_array($r['result']) && !empty($r['result'][0]['ID'])) {
+            $entityId = (int)$r['result'][0]['ID'];
+        }
+    }
+    if ($entityId > 0) {
+        $r = b24_call($prefix . '.update', ['ID' => $entityId, 'FIELDS' => $fields]);
+    } else {
+        $r = b24_call($prefix . '.add', ['FIELDS' => $fields]);
+        $entityId = $r['ok'] ? (int)$r['result'] : 0;
+    }
+    if (!$r['ok']) {
+        throw new RuntimeException('Группа в CRM: ' . $r['error_description']);
+    }
+    if ($entityId > 0) {
+        db()->prepare('UPDATE booking_groups SET b24_entity_id = ?, b24_entity_type = ? WHERE id = ?')
+            ->execute([$entityId, $mode, (int)$p['id']]);
+    }
+    return $entityId;
+}
+
+/** Оплата по группе — комментарием в таймлайн групповой сделки/лида. */
+function b24_sync_group_payment(array $p): void
+{
+    $entityId = (int)($p['b24_entity_id'] ?? 0);
+    if ($entityId <= 0) {
+        $stmt = db()->prepare('SELECT b24_entity_id, b24_entity_type FROM booking_groups WHERE id = ?');
+        $stmt->execute([(int)$p['id']]);
+        $row = $stmt->fetch();
+        if ($row) {
+            $entityId = (int)($row['b24_entity_id'] ?? 0);
+            $p['b24_entity_type'] = (string)($row['b24_entity_type'] ?? '');
+        }
+    }
+    if ($entityId <= 0) {
+        throw new RuntimeException('Сделка группы в CRM ещё не создана.');
+    }
+    $methods = $GLOBALS['APP_CONFIG']['payment_methods'] ?? [];
+    $methodLabel = (string)($methods[(string)($p['method'] ?? '')] ?? (string)($p['method'] ?? ''));
+    $text = sprintf('Оплата по группе %s: %s (%s). Оплачено %s из %s.',
+        (string)($p['code'] ?? ''),
+        money((float)($p['amount'] ?? 0)),
+        $methodLabel,
+        money((float)($p['paid'] ?? 0)),
+        money((float)($p['total'] ?? 0)));
+    if ((string)($p['payment_comment'] ?? '') !== '') {
+        $text .= ' ' . (string)$p['payment_comment'];
+    }
+    $r = b24_call('crm.timeline.comment.add', ['FIELDS' => [
+        'ENTITYTYPE' => ($p['b24_entity_type'] ?? '') === 'lead' ? 'lead' : 'deal',
+        'ENTITYID'   => $entityId,
+        'COMMENT'    => $text,
+    ]]);
+    if (!$r['ok']) {
+        throw new RuntimeException('Оплата группы: ' . $r['error_description']);
+    }
 }
 
 /** Контакт гостя: ищем по телефону/почте, создаём при необходимости. */
@@ -310,6 +474,26 @@ function b24_sync_contact(array $p): int
 /** Текстовое описание брони для CRM. */
 function b24_comment_text(array $p): string
 {
+    if (isset($p['group_lines']) && is_array($p['group_lines'])) {
+        $groupLines = [
+            'Групповая заявка ' . (string)($p['code'] ?? '') . ' из системы бронирования.',
+            'Гость: ' . ((string)($p['guest_name'] ?? '') !== '' ? (string)$p['guest_name'] : '—')
+                . ((string)($p['phone'] ?? '') !== '' ? ', ' . (string)$p['phone'] : '')
+                . ((string)($p['email'] ?? '') !== '' ? ', ' . (string)$p['email'] : ''),
+            'Номера: ' . (string)($p['room'] ?? ''),
+            'Позиции (' . count($p['group_lines']) . '):',
+        ];
+        foreach ($p['group_lines'] as $line) {
+            $groupLines[] = '• ' . $line;
+        }
+        $groupLines[] = 'Итого со скидкой: ' . money((float)($p['total'] ?? 0))
+            . ', оплачено: ' . money((float)($p['paid'] ?? 0))
+            . ', остаток: ' . money(max(0.0, (float)($p['total'] ?? 0) - (float)($p['paid'] ?? 0)));
+        if ((string)($p['comment'] ?? '') !== '') {
+            $groupLines[] = 'Комментарий: ' . (string)$p['comment'];
+        }
+        return implode("\n", $groupLines);
+    }
     $lines = [
         'Бронь ' . (string)($p['code'] ?? '') . ' из системы бронирования.',
         'Гость: ' . ((string)($p['guest_name'] ?? '') !== '' ? (string)$p['guest_name'] : '—')
@@ -331,13 +515,15 @@ function b24_comment_text(array $p): string
 /** Поля сделки или лида по событию брони. */
 function b24_entity_fields(string $mode, array $p, int $contactId): array
 {
+    $isGroup = isset($p['group_lines']);
     $guest = (string)($p['guest_name'] ?? '');
-    $title = 'Бронь ' . (string)($p['code'] ?? '') . ($guest !== '' ? ' — ' . $guest : '');
+    $title = ($isGroup ? 'Группа ' : 'Бронь ') . (string)($p['code'] ?? '') . ($guest !== '' ? ' — ' . $guest : '');
     $statusKey = $mode === 'lead' ? 'STATUS_ID' : 'STAGE_ID';
+    $bookingStatus = $isGroup ? b24_group_stage_status((string)($p['status'] ?? '')) : (string)($p['status'] ?? '');
 
     $fields = [
         'TITLE'               => $title,
-        $statusKey            => b24_stage_for_status((string)($p['status'] ?? ''), $mode),
+        $statusKey            => b24_stage_for_status($bookingStatus, $mode),
         'OPPORTUNITY'         => (float)($p['total'] ?? 0),
         'CURRENCY_ID'         => 'RUB',
         'SOURCE_ID'           => 'WEB',
@@ -470,7 +656,12 @@ function b24_flush(int $limit = 50): array
             if (!is_array($p)) {
                 throw new RuntimeException('Пустое событие.');
             }
-            if ((string)$row['event'] === 'payment_received') {
+            $event = (string)$row['event'];
+            if ($event === 'group_updated') {
+                b24_sync_group_entity($p);
+            } elseif ($event === 'group_payment') {
+                b24_sync_group_payment($p);
+            } elseif ($event === 'payment_received') {
                 b24_sync_payment($p);
             } else {
                 b24_sync_booking_entity($p);
@@ -532,7 +723,27 @@ function api_b24_event(): void
     $stmt->execute([$entityId, $mode]);
     $booking = $stmt->fetch();
     if (!$booking) {
-        json_out(['ok' => true, 'ignored' => 'not_linked']);
+        // Возможно, сделка привязана к групповой заявке — меняем статус всех живых позиций.
+        $gst = db()->prepare('SELECT id, status FROM booking_groups WHERE b24_entity_id = ? AND b24_entity_type = ?');
+        $gst->execute([$entityId, $mode]);
+        $group = $gst->fetch();
+        if (!$group) {
+            json_out(['ok' => true, 'ignored' => 'not_linked']);
+        }
+        $get = b24_call(($mode === 'lead' ? 'crm.lead.get' : 'crm.deal.get'), ['ID' => $entityId]);
+        if (!$get['ok']) {
+            json_out(['ok' => false, 'error' => $get['error_description']], 502);
+        }
+        $stage = (string)(($get['result'][$mode === 'lead' ? 'STATUS_ID' : 'STAGE_ID'] ?? ''));
+        $status = b24_status_for_stage($stage, $mode);
+        if ($status === '' || b24_group_stage_status((string)$group['status']) === $status) {
+            json_out(['ok' => true, 'ignored' => 'same_or_unknown_stage']);
+        }
+        $res = group_set_status((int)$group['id'], $status, 'Битрикс24');
+        if (empty($res['ok'])) {
+            json_out(['ok' => false, 'error' => (string)$res['error']], 422);
+        }
+        json_out(['ok' => true, 'group_id' => (int)$group['id'], 'status' => $status]);
     }
 
     $get = b24_call(($mode === 'lead' ? 'crm.lead.get' : 'crm.deal.get'), ['ID' => $entityId]);
@@ -549,6 +760,9 @@ function api_b24_event(): void
     db()->prepare('UPDATE bookings SET status = ?, updated_at = NOW() WHERE id = ?')
         ->execute([$status, (int)$booking['id']]);
     booking_log((int)$booking['id'], 'Битрикс24', 'status', ['status' => $status, 'stage' => $stage]);
+    if (function_exists('group_recalc_for_booking')) {
+        group_recalc_for_booking((int)$booking['id']);
+    }
     audit_write([
         'scope'     => 'booking',
         'action'    => 'status',

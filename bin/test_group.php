@@ -20,12 +20,14 @@ mb_internal_encoding('UTF-8');
 require __DIR__ . '/../src/http.php';
 require __DIR__ . '/../src/db.php';
 require __DIR__ . '/../src/auth.php';
+require __DIR__ . '/../src/audit.php';
 require __DIR__ . '/../src/domain.php';
 require __DIR__ . '/../src/payments.php';
 require __DIR__ . '/../src/mailer.php';
 require __DIR__ . '/../src/notify.php';
 require __DIR__ . '/../src/one_c.php';
 require __DIR__ . '/../src/group.php';
+require __DIR__ . '/../src/b24_crm.php';
 
 $failures = 0;
 $checks = 0;
@@ -43,6 +45,8 @@ function check(string $name, bool $cond, string $detail = ''): void
 }
 
 $pdo = db();
+// Включаем Б24 до первого обращения к настройкам: проверяем очередь на всех группах.
+setting_set('b24', (string)json_encode(['enabled' => true, 'webhook' => 'https://portal.bitrix24.ru/rest/1/testkey/', 'mode' => 'deal']));
 
 // Своя локация/категория/активы, чтобы не зависеть от демо-данных.
 $pdo->exec("INSERT INTO objects (name, address) VALUES ('Тест', '')");
@@ -140,6 +144,81 @@ check('отмена прошла', ($cancelled['ok'] ?? false) === true, (string
 check('группа отменена', (string)group_get($groupId)['status'] === 'CANCELLED');
 $alive = array_filter(group_items($groupId), static fn(array $i): bool => (string)$i['status'] !== 'CANCELLED');
 check('живых позиций нет', count($alive) === 0);
+
+echo "Автопересчёт по позициям, шапка, массовый статус и общая оплата\n";
+$in2 = date('Y-m-d', strtotime('+70 days'));
+$out2 = date('Y-m-d', strtotime('+72 days'));
+$g2 = group_create([
+    'date_in'    => $in2,
+    'date_out'   => $out2,
+    'items'      => [
+        ['room_id' => $roomIds['T-1'], 'date_in' => $in2, 'date_out' => $out2],
+        ['room_id' => $roomIds['T-2'], 'date_in' => $in2, 'date_out' => $out2],
+        ['room_id' => $roomIds['T-3'], 'date_in' => $in2, 'date_out' => $out2],
+    ],
+    'status'     => 'CONFIRMED',
+    'created_by' => 'Тест',
+]);
+check('вторая группа создана', ($g2['ok'] ?? false) === true, (string)($g2['error'] ?? ''));
+$g2Id = (int)$g2['id'];
+$g2Items = group_items($g2Id);
+
+$upd = booking_update((int)$g2Items[0]['id'], ['status' => 'CHECKIN'], 'Тест');
+check('позиция обновлена', ($upd['ok'] ?? false) === true);
+check('шапка группы сама стала «Заезд»', (string)group_get($g2Id)['status'] === 'CHECKIN', (string)group_get($g2Id)['status']);
+
+$cancelledPos = booking_cancel((int)$g2Items[2]['id'], 'Отказ по одному номеру', 'Тест');
+check('позиция отменена напрямую', ($cancelledPos['ok'] ?? false) === true);
+check('шапка группы сама стала «Часть снята»', (string)group_get($g2Id)['status'] === 'PARTIAL');
+
+$guestId = guest_save(null, ['last_name' => 'Групповой', 'first_name' => 'Гость', 'phone' => '+79000000000']);
+$hdr = group_update($g2Id, ['guest_id' => $guestId, 'discount_pct' => 10, 'comment' => 'Корпоратив'], 'Тест');
+check('шапка сохранена', ($hdr['ok'] ?? false) === true, (string)($hdr['error'] ?? ''));
+check('итог со скидкой 10%', abs((float)group_get($g2Id)['total'] - 3600.0) < 0.01, (string)group_get($g2Id)['total']);
+check('гость перенесён на позиции', (int)booking_get((int)$g2Items[0]['id'])['guest_id'] === $guestId);
+
+$overpay = group_pay($g2Id, 9999, 'CASH', '', 'Тест');
+check('переплата отклонена', ($overpay['ok'] ?? true) === false);
+$pay1 = group_pay($g2Id, 1800, 'CARD', 'предоплата', 'Тест');
+check('первая оплата распределена', ($pay1['ok'] ?? false) === true, (string)($pay1['error'] ?? ''));
+check('оплачено по группе 1800', abs(group_paid($g2Id) - 1800.0) < 0.01, (string)group_paid($g2Id));
+check('по 900 на каждую живую позицию',
+    abs(booking_paid((int)$g2Items[0]['id']) - 900.0) < 0.01 && abs(booking_paid((int)$g2Items[1]['id']) - 900.0) < 0.01);
+$pay2 = group_pay($g2Id, 1800, 'CASH', '', 'Тест');
+check('доплата закрывает остаток', ($pay2['ok'] ?? false) === true);
+check('группа оплачена полностью', abs(group_paid($g2Id) - (float)group_get($g2Id)['total']) < 0.01);
+$pay3 = group_pay($g2Id, 1, 'CASH', '', 'Тест');
+check('повторная оплата сверх итога отклонена', ($pay3['ok'] ?? true) === false);
+
+$bulk = group_set_status($g2Id, 'CHECKOUT', 'Тест');
+check('массовый выезд прошёл', ($bulk['ok'] ?? false) === true, (string)($bulk['error'] ?? ''));
+check('группа закрыта', (string)group_get($g2Id)['status'] === 'CLOSED');
+$closedEdit = group_update($g2Id, ['discount_pct' => 20], 'Тест');
+check('закрытая шапка не редактируется', ($closedEdit['ok'] ?? true) === false);
+
+echo "Одна сделка на группу в Б24\n";
+$outboxBefore = (int)$pdo->query('SELECT COUNT(*) FROM b24_outbox')->fetchColumn();
+$g3 = group_create([
+    'date_in'    => $in,
+    'date_out'   => $out,
+    'guest_id'   => $guestId,
+    'items'      => [
+        ['room_id' => $roomIds['T-1'], 'date_in' => $in, 'date_out' => $out],
+        ['room_id' => $roomIds['T-2'], 'date_in' => $in, 'date_out' => $out],
+    ],
+    'discount_pct' => 10,
+    'created_by' => 'Тест',
+]);
+$g3Id = (int)$g3['id'];
+$addedEvents = $pdo->prepare('SELECT event FROM b24_outbox WHERE id > ? ORDER BY id');
+$addedEvents->execute([$outboxBefore]);
+$g3Events = $addedEvents->fetchAll(PDO::FETCH_COLUMN);
+check('на группу из двух номеров одно событие group_updated', $g3Events === ['group_updated'], implode(',', $g3Events));
+$createdEvents = (int)$pdo->query("SELECT COUNT(*) FROM b24_outbox WHERE event = 'booking_created'")->fetchColumn();
+check('позиции группы не плодят отдельные сделки', $createdEvents === 0, (string)$createdEvents);
+$pl = b24_group_payload($g3Id);
+check('payload группы содержит позиции и скидку', $pl !== null && count($pl['group_lines']) === 2 && abs($pl['total'] - 3600.0) < 0.01);
+check('статус CRM для CLOSED → CHECKOUT', b24_group_stage_status('CLOSED') === 'CHECKOUT');
 
 echo "\nПроверок: {$checks}, ошибок: {$failures}\n";
 exit($failures === 0 ? 0 : 1);
