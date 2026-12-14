@@ -1,3 +1,7 @@
+<?php $assetVer = static function (string $file): string {
+    $full = dirname(__DIR__, 2) . '/public/assets/' . $file;
+    return is_file($full) ? (string)filemtime($full) : '1';
+}; ?>
 <!doctype html>
 <html lang="ru">
 <head>
@@ -5,8 +9,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($title ?? 'Панель') ?> — <?= e($GLOBALS['APP_CONFIG']['app_name']) ?></title>
 <link rel="icon" href="/_gw/icon">
-<link rel="stylesheet" href="/assets/app.css">
-<link rel="stylesheet" href="/assets/grid.css">
+<link rel="stylesheet" href="/assets/app.css?v=<?= $assetVer('app.css') ?>">
+<link rel="stylesheet" href="/assets/grid.css?v=<?= $assetVer('grid.css') ?>">
 </head>
 <body class="app">
 <aside class="side">
@@ -85,6 +89,6 @@
     <?php endforeach; ?>
     <?= $content ?>
 </main>
-<script src="/assets/app.js" defer></script>
+<script src="/assets/app.js?v=<?= $assetVer('app.js') ?>" defer></script>
 </body>
 </html>
