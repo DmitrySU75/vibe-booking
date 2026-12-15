@@ -186,19 +186,26 @@ function git_subject(): string
  */
 function git_status_blocking(string $porcelain): array
 {
-    $ignore = ['install.php', 'public/install.php'];
     $dirty = [];
     foreach (explode("\n", $porcelain) as $line) {
         $line = rtrim($line);
         if ($line === '') {
             continue;
         }
-        // ?? — файл не в репозитории: reset --hard его не перезапишет и не удалит.
-        if (str_starts_with($line, '??')) {
+        // Формат: два символа состояния, пробел, путь (путь может быть в кавычках).
+        if (preg_match('/^(..) (.*)$/u', $line, $m) !== 1) {
             continue;
         }
-        $path = trim(substr($line, 3));
-        if (in_array($path, $ignore, true)) {
+        $status = $m[1];
+        $path = trim($m[2], " \"");
+        // Установщик приложение удаляет само — это ожидаемое состояние сервера.
+        if ($path === '' || str_ends_with($path, 'install.php')) {
+            continue;
+        }
+        // ?? — файл не в репозитории: reset --hard его не перезапишет и не удалит.
+        // D и A — удаление/добавление: код вернётся из репозитория, правки не теряются.
+        // Блокируют только изменённые файлы (M) и конфликты (U/AA/DD).
+        if (strpbrk($status, 'MU') === false) {
             continue;
         }
         $dirty[] = $line;

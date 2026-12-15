@@ -44,9 +44,29 @@ $porcelain = " D install.php\n D public/install.php\n";
 check('установщик не блокирует', git_status_blocking($porcelain) === [],
     implode(', ', git_status_blocking($porcelain)));
 
-// Новая версия файла, который лежит на сервере как неотслеживаемый, — блокирует.
+// Добавленный файл блокировать не должен: reset --hard вернёт его в неотслеживаемые, содержимое цело.
 $porcelain = "A  bin/index.php\n";
-check('добавленный в индекс файл блокирует', git_status_blocking($porcelain) === ['A  bin/index.php'],
+check('добавленный файл не блокирует', git_status_blocking($porcelain) === [],
+    implode(', ', git_status_blocking($porcelain)));
+
+// Отчёт с сервера: удалённый установщик, в обеих формах записи статуса.
+check('удалённый install.php не блокирует (D первым)', git_status_blocking("D  install.php\n") === [],
+    implode(', ', git_status_blocking("D  install.php\n")));
+check('удалённый public/install.php не блокирует', git_status_blocking(" D public/install.php\n") === []);
+
+// Удаление обычного файла тоже не блокирует: файл вернётся из репозитория.
+$porcelain = " D src/old.php\n";
+check('удалённый файл репозитория не блокирует', git_status_blocking($porcelain) === [],
+    implode(', ', git_status_blocking($porcelain)));
+
+// Конфликт слияния — блокирует: там правки с двух сторон.
+$porcelain = "UU src/domain.php\n";
+check('конфликт блокирует', git_status_blocking($porcelain) === ['UU src/domain.php'],
+    implode(', ', git_status_blocking($porcelain)));
+
+// Изменение в индексе (M в первой колонке) — тоже блокирует.
+$porcelain = "M  src/domain.php\n";
+check('изменение в индексе блокирует', git_status_blocking($porcelain) === ['M  src/domain.php'],
     implode(', ', git_status_blocking($porcelain)));
 
 // Пустой вывод — нечего переносить.
