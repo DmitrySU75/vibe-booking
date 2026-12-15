@@ -299,7 +299,7 @@ function page_booking_new(): void
     $dateOut = valid_date(q('out')) ?? date('Y-m-d', strtotime($dateIn . ' +2 days'));
     $guests = max(1, q_int('guests', 2));
 
-    $rooms = rooms_all(true);
+    $rooms = rooms_in_scope(rooms_all(true));
     $available = [];
     foreach ($rooms as $room) {
         if ((int)$room['capacity_adults'] < $guests) {
@@ -339,12 +339,7 @@ function page_booking_new(): void
 
 function page_booking(int $id): void
 {
-    $booking = booking_get($id);
-    if (!$booking) {
-        http_response_code(404);
-        view('notfound', [], 'plain');
-        return;
-    }
+    $booking = booking_guard($id);
     $payments = payments_for_booking($id);
     $stmt = db()->prepare('SELECT * FROM booking_log WHERE booking_id = ? ORDER BY id DESC LIMIT 60');
     $stmt->execute([$id]);
@@ -369,15 +364,10 @@ function page_booking(int $id): void
 
 function page_booking_edit(int $id): void
 {
-    $booking = booking_get($id);
-    if (!$booking) {
-        http_response_code(404);
-        view('notfound', [], 'plain');
-        return;
-    }
+    $booking = booking_guard($id);
     view('booking_edit', [
         'b' => $booking,
-        'rooms' => rooms_all(true),
+        'rooms' => rooms_in_scope(rooms_all(true)),
         'guests' => guests_search('', 200),
     ]);
 }
@@ -405,7 +395,7 @@ function page_guest(int $id): void
     }
     view('guest', [
         'g' => $guest,
-        'bookings' => guest_bookings($id),
+        'bookings' => guest_bookings_in_scope($id),
     ]);
 }
 

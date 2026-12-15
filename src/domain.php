@@ -1139,6 +1139,15 @@ function guests_search(string $q = '', int $limit = 100, ?int $locationId = null
         $scope = ' AND EXISTS (SELECT 1 FROM bookings b JOIN rooms r ON r.id = b.room_id
             JOIN directions d ON d.id = r.direction_id WHERE b.guest_id = g.id AND d.location_id = ' . (int)$locationId . ')';
     }
+    // Гость виден, если у него есть бронь в доступной сотруднику локации.
+    if (function_exists('user_direction_ids')) {
+        $allowed = user_direction_ids();
+        if ($allowed !== null) {
+            $ids = implode(',', array_map('intval', $allowed ?: [0]));
+            $scope .= ' AND EXISTS (SELECT 1 FROM bookings b2 JOIN rooms r2 ON r2.id = b2.room_id
+                WHERE b2.guest_id = g.id AND r2.direction_id IN (' . $ids . '))';
+        }
+    }
     if ($q === '') {
         $stmt = db()->prepare('SELECT * FROM guests g WHERE 1=1' . $scope . ' ORDER BY id DESC LIMIT ' . max(1, min(300, $limit)));
         $stmt->execute();

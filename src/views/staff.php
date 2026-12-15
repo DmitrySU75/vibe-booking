@@ -143,7 +143,15 @@
                             <b>Направления</b>
                             <?php $mine = $assigned[(int)$s['id']] ?? []; ?>
                             <?php foreach ($dirsByLoc as $locationName => $dirs): ?>
+                                <?php $locId = (int)($dirs[0]['location_id'] ?? 0); ?>
+                                <?php $allMine = $dirs !== [] && count(array_filter($dirs, static fn(array $d): bool => in_array((int)$d['id'], $mine, true))) === count($dirs); ?>
                                 <div class="muted small"><?= e((string)$locationName) ?></div>
+                                <?php if ($locId > 0): ?>
+                                    <label class="check">
+                                        <input type="checkbox" name="location_ids[]" value="<?= $locId ?>" <?= $allMine ? 'checked' : '' ?>>
+                                        Весь отель (все направления локации)
+                                    </label>
+                                <?php endif; ?>
                                 <?php foreach ($dirs as $d): ?>
                                     <label class="check">
                                         <input type="checkbox" name="direction_ids[]" value="<?= (int)$d['id'] ?>"
@@ -152,7 +160,7 @@
                                     </label>
                                 <?php endforeach; ?>
                             <?php endforeach; ?>
-                            <p class="muted small">Ничего не отмечено — сотрудник видит все направления.</p>
+                            <p class="muted small">Ничего не отмечено — сотрудник не видит ни одной локации и ни одной брони.</p>
                             <button class="btn btn-sm" type="submit">Сохранить направления</button>
                         </form>
                     </details>

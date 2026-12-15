@@ -39,6 +39,17 @@ function action_staff_directions(): void
             $selected[] = $id;
         }
     }
+    // «Весь отель»: локация разворачивается в набор своих направлений.
+    $validLocations = array_map(static fn(array $l): int => (int)$l['id'], locations_all());
+    foreach ((array)($_POST['location_ids'] ?? []) as $raw) {
+        $locationId = (int)$raw;
+        if ($locationId <= 0 || !in_array($locationId, $validLocations, true)) {
+            continue;
+        }
+        foreach (directions_all($locationId) as $direction) {
+            $selected[] = (int)$direction['id'];
+        }
+    }
     $selected = array_values(array_unique($selected));
 
     $pdo = db();
@@ -52,7 +63,7 @@ function action_staff_directions(): void
         $pdo->commit();
         flash('success', $selected
             ? 'Направления сохранены: ' . count($selected) . '.'
-            : 'Направления не назначены — сотрудник видит все.');
+            : 'Направления не назначены — сотрудник не видит ни одной локации.');
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();

@@ -70,6 +70,12 @@ function action_group_create(): void
         flash('error', 'Выберите даты и хотя бы один актив.');
         redirect('/groups/new');
     }
+    foreach ($roomIds as $roomId) {
+        if (!room_in_scope($roomId)) {
+            flash('error', 'Актив из другой локации — заявка отклонена.');
+            redirect('/groups/new');
+        }
+    }
     if ($kind === 'NIGHT' && (!$dateOut || $dateOut <= $dateIn)) {
         flash('error', 'Дата выезда должна быть позже заезда.');
         redirect('/groups/new?in=' . urlencode($dateIn));
@@ -141,18 +147,22 @@ function page_group(int $groupId): void
         view('notfound', [], 'plain');
         return;
     }
+    if (!group_in_scope($groupId)) {
+        deny_scope('Заявка относится к другой локации.');
+    }
     view('group', [
         'title'  => 'Заявка ' . $group['code'],
         'active' => 'bookings',
         'group'  => $group,
         'items'  => group_items($groupId),
-        'rooms'  => rooms_all(true),
+        'rooms'  => rooms_in_scope(rooms_all(true)),
         'guest'  => !empty($group['guest_id']) ? guest_get((int)$group['guest_id']) : null,
     ]);
 }
 
 function action_group_update(int $groupId): void
 {
+    group_guard_action($groupId);
     $guestId = null;
     $lastName = trim(post('last_name'));
     $phone = trim(post('phone'));
@@ -175,6 +185,7 @@ function action_group_update(int $groupId): void
 
 function action_group_status(int $groupId): void
 {
+    group_guard_action($groupId);
     $res = group_set_status($groupId, post('status'), user_label());
     flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Статус позиций обновлён.' : (string)$res['error']);
     redirect('/groups/' . $groupId);
@@ -182,6 +193,7 @@ function action_group_status(int $groupId): void
 
 function action_group_payment(int $groupId): void
 {
+    group_guard_action($groupId);
     $res = group_pay(
         $groupId,
         post_float('amount'),
@@ -195,6 +207,7 @@ function action_group_payment(int $groupId): void
 
 function action_group_cancel(int $groupId): void
 {
+    group_guard_action($groupId);
     $res = group_cancel($groupId, post('reason') !== '' ? post('reason') : 'Отменена оператором', user_label());
     flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Заявка отменена.' : (string)$res['error']);
     redirect('/groups/' . $groupId);
@@ -202,6 +215,11 @@ function action_group_cancel(int $groupId): void
 
 function action_group_item_add(int $groupId): void
 {
+    group_guard_action($groupId);
+    if (!room_in_scope(post_int('room_id'))) {
+        flash('error', 'Актив из другой локации — позиция не добавлена.');
+        redirect('/groups/' . $groupId);
+    }
     $res = group_add_item($groupId, [
         'room_id'   => post_int('room_id'),
         'kind'      => post('kind') === 'HOUR' ? 'HOUR' : 'NIGHT',
@@ -216,6 +234,7 @@ function action_group_item_add(int $groupId): void
 
 function action_group_item_remove(int $groupId): void
 {
+    group_guard_action($groupId);
     $res = group_remove_item($groupId, post_int('booking_id'), user_label());
     flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Позиция снята.' : (string)$res['error']);
     redirect('/groups/' . $groupId);
@@ -237,7 +256,10 @@ function api_group_availability(): void
     }
     $roomIds = array_values(array_filter(array_map('intval', explode(',', q('rooms')))));
     if (!$roomIds) {
-        $roomIds = array_map(static fn(array $r): int => (int)$r['id'], rooms_all(true));
+        $roomIds = array_map(static fn(array $r): int => (int)$r['id'], rooms_in_scope(rooms_all(true)));
+    } else {
+        // Чужие активы не проверяем: иначе по ответу видно их занятость и цену.
+        $roomIds = array_values(array_filter($roomIds, 'room_in_scope'));
     }
 
     $items = [];

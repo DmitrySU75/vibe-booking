@@ -40,6 +40,10 @@ function action_booking_create(): void
     }
 
     $roomId = post_int('room_id');
+    if (!room_in_scope($roomId)) {
+        flash('error', 'Номер из другой локации — бронь не создана.');
+        redirect('/booking/new');
+    }
     $kind = post('kind') === 'HOUR' ? 'HOUR' : 'NIGHT';
     $timeFrom = trim((string)post('time_from'));
     $timeTo = trim((string)post('time_to'));
@@ -114,11 +118,7 @@ function action_booking_create(): void
  */
 function action_booking_services(int $id): void
 {
-    $booking = booking_get($id);
-    if (!$booking) {
-        flash('error', 'Бронь не найдена.');
-        redirect('/bookings');
-    }
+    $booking = booking_guard_action($id);
     $typeRow = db()->prepare('SELECT room_type_id FROM rooms WHERE id = ?');
     $typeRow->execute([(int)$booking['room_id']]);
     $typeId = (int)$typeRow->fetchColumn();
@@ -171,7 +171,12 @@ function action_booking_services(int $id): void
 
 function action_booking_update(int $id): void
 {
-    $before = booking_get($id);
+    $before = booking_guard_action($id);
+    $newRoomId = post_int('room_id');
+    if ($newRoomId > 0 && !room_in_scope($newRoomId)) {
+        flash('error', 'Номер из другой локации — бронь не изменена.');
+        redirect('/booking/' . $id);
+    }
     $result = booking_update($id, [
         'room_id' => post_int('room_id'),
         'date_in' => post('date_in'),
@@ -204,6 +209,7 @@ function action_booking_update(int $id): void
 
 function action_booking_cancel(int $id): void
 {
+    booking_guard_action($id);
     $result = booking_cancel($id, post('reason'), user_label());
 
     if ($result['ok']) {
@@ -221,11 +227,7 @@ function action_booking_cancel(int $id): void
  */
 function action_booking_status(int $id): void
 {
-    $booking = booking_get($id);
-    if (!$booking) {
-        flash('error', 'Бронь не найдена.');
-        redirect('/grid');
-    }
+    $booking = booking_guard_action($id);
 
     $status = (string)post('status');
     $allowed = array_keys($GLOBALS['APP_CONFIG']['booking_statuses']);
@@ -285,11 +287,7 @@ function action_booking_payment(int $id): void
         $method = 'CASH';
     }
 
-    $booking = booking_get($id);
-    if (!$booking) {
-        flash('error', 'Бронь не найдена.');
-        redirect('/bookings');
-    }
+    $booking = booking_guard_action($id);
     if ($amount <= 0) {
         flash('error', 'Сумма должна быть больше нуля.');
         redirect('/booking/' . $id);
@@ -315,6 +313,7 @@ function action_booking_payment(int $id): void
 
 function action_booking_refund(int $id): void
 {
+    booking_guard_action($id);
     $amount = post_float('amount');
     $method = post('method', 'CASH');
     if (!isset($GLOBALS['APP_CONFIG']['payment_methods'][$method]) || $method === 'ONLINE') {
@@ -331,6 +330,7 @@ function action_booking_refund(int $id): void
 
 function action_booking_pay_link(int $id): void
 {
+    booking_guard_action($id);
     $provider = post('provider');
     $amount = post_float('amount');
     $result = payment_create_intent($id, $provider, $amount);
