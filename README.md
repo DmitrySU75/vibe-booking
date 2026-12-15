@@ -165,7 +165,7 @@ config.local.php локальная конфигурация (в git не поп
 ```sh
 #!/bin/sh
 set -eu
-APP="$HOME/libre.na4u.ru/www"        # каталог приложения
+APP="$HOME/app"                      # каталог приложения
 STAMP=$(date +%F-%H%M)
 cd "$APP"
 
@@ -209,21 +209,21 @@ deploy key репозитория (только чтение) или ключ п
 Ежедневный полный бэкап в cron (03:15, ночь по времени сервера):
 
 ```cron
-15 3 * * * cd /home/avsdevelopment2/libre.na4u.ru/www && /usr/bin/php bin/backup.php --quiet >> storage/backup.log 2>&1
+15 3 * * * cd "$HOME/app" && /usr/bin/php bin/backup.php --quiet >> storage/backup.log 2>&1
 ```
 
 Проверка, что бэкапы действительно появляются:
 
 ```sh
-ls -lh ~/libre.na4u.ru/www/storage/backups | tail -5
-tail -20 ~/libre.na4u.ru/www/storage/backup.log
+ls -lh ~/app/storage/backups | tail -5
+tail -20 ~/app/storage/backup.log
 ```
 
 Восстановление всей системы из архива (только консоль, флаг `--yes`
 обязателен — данные перезаписываются):
 
 ```sh
-cd ~/libre.na4u.ru/www
+cd ~/app
 php bin/restore.php storage/backups/booking-20261215-031500.zip --yes
 php bin/restore.php <архив> --yes --db-only      # только база
 php bin/restore.php <архив> --yes --files-only   # только storage и конфиг
