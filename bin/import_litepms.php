@@ -380,6 +380,124 @@ try {
         say('  ' . $group . ': ' . $count . ' номеров');
     }
 
+    /** Тарифы: базовая цена будней и наценка выходных. */
+    $rates = litepms_call('getRates')['data'] ?? [];
+    $tariffs = [];
+    foreach ($rates as $rate) {
+        $title = trim((string)($rate['title'] ?? ''));
+        $base = trim(preg_replace('/\s*\(.*$/u', '', $title) ?? $title);
+        if ($base === '') {
+            continue;
+        }
+        $tariffs[] = [
+            'id'      => (string)$rate['id'],
+            'title'   => $title,
+            'base'    => $base,
+            'active'  => (int)($rate['active'] ?? 0) === 1,
+            'mon'     => (float)($rate['mon'] ?? 0),
+            'thu'     => (float)($rate['thu'] ?? 0),
+            'fri'     => (float)($rate['fri'] ?? 0),
+            'sat'     => (float)($rate['sat'] ?? 0),
+            'sun'     => (float)($rate['sun'] ?? 0),
+            'min_stay' => (int)($rate['min_days'] ?? 0),
+        ];
+    }
+
+    // Сопоставление тарифов категориям: сначала точное совпадение названия,
+    // затем по словам. Тариф сопоставляется только одной категории.
+    $tokensOf = function (string $text): array {
+        $text = mb_strtolower($text);
+        $parts = preg_split('/[^\p{L}\p{N}]+/u', $text) ?: [];
+        return array_values(array_filter($parts, fn($w) => $w !== ''));
+    };
+    $usedTariffs = [];
+    $ratePlan = [];
+    $pending = array_unique(array_values($catNames));
+    foreach ($catNames as $extId => $catName) {
+        foreach ($tariffs as $idx => $tariff) {
+            if (isset($usedTariffs[$idx])) {
+                continue;
+            }
+            if (norm_name($tariff['base']) === norm_name($catName)) {
+                $ratePlan[(string)$extId] = $idx;
+                $usedTariffs[$idx] = true;
+                break;
+            }
+        }
+    }
+    foreach ($catNames as $extId => $catName) {
+        if (isset($ratePlan[(string)$extId])) {
+            continue;
+        }
+        $catTokens = $tokensOf($catName);
+        $best = -1;
+        $bestScore = PHP_INT_MIN;
+        foreach ($tariffs as $idx => $tariff) {
+            if (isset($usedTariffs[$idx])) {
+                continue;
+            }
+            $tariffTokens = $tokensOf($tariff['base']);
+            $common = count(array_intersect($catTokens, $tariffTokens));
+            if ($common < 2) {
+                continue;
+            }
+            // Чем полнее название тарифа покрыто названием категории, тем лучше;
+            // скидочные тарифы — в последнюю очередь.
+            $score = (int)round($common / max(1, count($tariffTokens)) * 100)
+                + ($tariff['active'] ? 5 : 0)
+                - (preg_match('/скидк|дисконт/ui', $tariff['title']) ? 50 : 0);
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $best = $idx;
+            }
+        }
+        if ($best >= 0) {
+            $ratePlan[(string)$extId] = $best;
+            $usedTariffs[$best] = true;
+        }
+    }
+
+    $rateStats = ['set' => 0, 'missing' => 0];
+    $missingNames = [];
+    foreach ($catNames as $extId => $catName) {
+        $extId = (string)$extId;
+        $idx = $ratePlan[$extId] ?? null;
+        $typeId = $catLocal[$extId] ?? import_map_id('litepms', 'category', $extId);
+        if ($idx === null || $typeId <= 0) {
+            $rateStats['missing']++;
+            $missingNames[] = $catName;
+            continue;
+        }
+        $tariff = $tariffs[$idx];
+        $base = $tariff['mon'] > 0 ? $tariff['mon'] : max($tariff['thu'], $tariff['sun']);
+        if ($base <= 0) {
+            $rateStats['missing']++;
+            $missingNames[] = $catName;
+            continue;
+        }
+        // Выходные в нашей системе задаются наценкой в процентах к будням.
+        $weekendPct = 0.0;
+        if ($tariff['fri'] > 0 && $tariff['sat'] > 0 && abs($tariff['fri'] - $tariff['sat']) < 0.01) {
+            $weekendPct = round(($tariff['fri'] / $base - 1) * 100, 2);
+        }
+        if ($weekendPct < 0) {
+            $weekendPct = 0.0;
+        }
+        $rateStats['set']++;
+        say(sprintf('  %-42s будни %s ₽, выходные +%s%%, тариф «%s»%s',
+            mb_substr($catName, 0, 42), number_format($base, 0, '.', ' '),
+            rtrim(rtrim(number_format($weekendPct, 2, '.', ''), '0'), '.'), $tariff['title'],
+            $tariff['active'] ? '' : ' (неактивен)'));
+        if ($apply) {
+            $pdo->prepare('UPDATE room_types SET base_price = ?, weekend_pct = ?, min_stay = ? WHERE id = ?')
+                ->execute([$base, $weekendPct, max(1, $tariff['min_stay']), $typeId]);
+        }
+    }
+    say('Тарифы: цена проставлена ' . $rateStats['set'] . ', без тарифа ' . $rateStats['missing']
+        . ($missingNames ? ' (' . implode(', ', array_slice($missingNames, 0, 5)) . ')' : ''));
+    say('Сезонные цены (тарифные условия) API Lite PMS не отдаёт — действует базовая цена тарифа,'
+        . ' как и в самом Lite PMS при несовпадении условий.');
+
     say($apply ? 'Готово (запись выполнена).' : 'Dry-run: в базу ничего не записано. Запустите с --apply.');
 } catch (Throwable $e) {
     fwrite(STDERR, 'ОШИБКА: ' . $e->getMessage() . PHP_EOL);

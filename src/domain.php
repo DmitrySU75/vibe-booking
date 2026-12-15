@@ -364,8 +364,10 @@ function rates_for_stay(int $roomTypeId, string $dateIn, string $dateOut): array
         }
         if ($price === null) {
             $price = $base;
+            // Выходные — ночи пятницы и субботы. Воскресная ночь считается
+            // буднями: как в Lite PMS, где цена задана по каждому дню недели.
             $dow = (int)(new DateTimeImmutable($day))->format('N');
-            if ($dow >= 5 && $weekendPct > 0) {
+            if (($dow === 5 || $dow === 6) && $weekendPct > 0) {
                 $price = round($price * (1 + $weekendPct / 100), 2);
             }
         }
