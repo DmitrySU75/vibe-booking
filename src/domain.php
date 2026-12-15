@@ -324,6 +324,77 @@ function date_range(string $from, string $to): array
     return $out;
 }
 
+/** Название месяца по-русски: «Декабрь 2026». */
+function rates_month_label(DateTimeImmutable $date): string
+{
+    static $names = [
+        1 => 'Январь', 2 => 'Февраль', 3 => 'Март', 4 => 'Апрель',
+        5 => 'Май', 6 => 'Июнь', 7 => 'Июль', 8 => 'Август',
+        9 => 'Сентябрь', 10 => 'Октябрь', 11 => 'Ноябрь', 12 => 'Декабрь',
+    ];
+    return $names[(int)$date->format('n')] . ' ' . $date->format('Y');
+}
+
+/**
+ * Окно календаря цен: какой период показывать и куда ведут стрелки.
+ * Форматы: week — понедельник–воскресенье недели якоря, month — месяц якоря,
+ * quarter — месяц якоря и два следующих. Неизвестный формат — month,
+ * некорректный якорь — сегодняшний день.
+ */
+function rates_calendar_window(string $view, string $anchor): array
+{
+    $view = in_array($view, ['week', 'month', 'quarter'], true) ? $view : 'month';
+
+    $anchorDate = null;
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $anchor) === 1) {
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $anchor);
+        // createFromFormat прощает «2026-02-30» — сверяем обратно написанное.
+        if ($parsed instanceof DateTimeImmutable && $parsed->format('Y-m-d') === $anchor) {
+            $anchorDate = $parsed;
+        }
+    }
+    if (!$anchorDate) {
+        $anchorDate = new DateTimeImmutable('today');
+    }
+
+    if ($view === 'week') {
+        $from = $anchorDate->modify('monday this week');
+        $to = $from->modify('+6 days');
+        $prev = $from->modify('-7 days');
+        $next = $from->modify('+7 days');
+        $label = $from->format('d.m') . ' – ' . $to->format('d.m.Y');
+    } elseif ($view === 'month') {
+        $from = $anchorDate->modify('first day of this month');
+        $to = $from->modify('last day of this month');
+        $prev = $from->modify('-1 month');
+        $next = $from->modify('+1 month');
+        $label = rates_month_label($from);
+    } else {
+        $from = $anchorDate->modify('first day of this month');
+        $to = $from->modify('+2 months')->modify('last day of this month');
+        $prev = $from->modify('-3 months');
+        $next = $from->modify('+3 months');
+        $label = rates_month_label($from) . ' – ' . rates_month_label($to);
+    }
+
+    $months = [];
+    $cursor = $from->modify('first day of this month');
+    while ($cursor <= $to) {
+        $months[] = ['key' => $cursor->format('Y-m'), 'label' => rates_month_label($cursor)];
+        $cursor = $cursor->modify('+1 month');
+    }
+
+    return [
+        'view' => $view,
+        'from' => $from->format('Y-m-d'),
+        'to' => $to->format('Y-m-d'),
+        'prev' => $prev->format('Y-m-d'),
+        'next' => $next->format('Y-m-d'),
+        'label' => $label,
+        'months' => $months,
+    ];
+}
+
 /**
  * Цены на ночи проживания. Приоритет: сезонный тариф категории → общий сезонный
  * тариф → базовая цена (+ наценка выходного дня на пятницу/субботу).

@@ -1,10 +1,31 @@
-<?php $active = 'rates'; ?>
+<?php
+$active = 'rates';
+$viewLabels = ['week' => '7 дней', 'month' => 'Месяц', 'quarter' => '3 месяца'];
+$link = static function (array $over) use ($typeId, $window): string {
+    return '/rates/calendar?' . http_build_query(array_merge([
+        'type' => (int)$typeId,
+        'view' => $window['view'],
+        'date' => $window['from'],
+    ], $over));
+};
+$groups = [];
+foreach ($days as $d) {
+    $groups[substr((string)$d['date'], 0, 7)][] = $d;
+}
+$monthLabels = [];
+foreach ($window['months'] as $m) {
+    $monthLabels[$m['key']] = $m['label'];
+}
+$isQuarter = $window['view'] === 'quarter';
+?>
 <header class="topbar">
     <div>
         <h1>Календарь цен</h1>
         <p class="muted">Цена по дням для категории. Отметьте дни и задайте цену — она станет правилом на эти даты.</p>
     </div>
     <form method="get" action="/rates/calendar" class="inline">
+        <input type="hidden" name="view" value="<?= e($window['view']) ?>">
+        <input type="hidden" name="date" value="<?= e($window['from']) ?>">
         <label>Категория
             <select name="type" data-autosubmit>
                 <?php foreach ($types as $t): ?>
@@ -12,7 +33,6 @@
                 <?php endforeach; ?>
             </select>
         </label>
-        <input type="hidden" name="month" value="<?= e($month) ?>">
         <noscript><button class="btn btn-sm" type="submit">Показать</button></noscript>
     </form>
 </header>
@@ -21,27 +41,38 @@
     <section class="card"><p class="empty">Категорий номеров пока нет — создайте их в разделе «Номерной фонд».</p></section>
 <?php else: ?>
 <section class="card">
+    <div class="inline view-switch" style="margin-bottom:10px">
+        <?php foreach ($viewLabels as $key => $label): ?>
+            <a class="btn btn-sm <?= $key === $window['view'] ? 'is-active' : '' ?>" href="<?= e($link(['view' => $key])) ?>"<?= $key === $window['view'] ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
+        <?php endforeach; ?>
+    </div>
     <div class="grid-nav" style="margin-bottom:12px">
-        <a class="btn btn-sm" href="/rates/calendar?type=<?= (int)$typeId ?>&month=<?= e($prevMonth) ?>">← <?= e((new DateTimeImmutable($prevMonth . '-01'))->format('m.Y')) ?></a>
-        <b><?= e((new DateTimeImmutable($first))->format('m.Y')) ?></b>
-        <a class="btn btn-sm" href="/rates/calendar?type=<?= (int)$typeId ?>&month=<?= e($nextMonth) ?>"><?= e((new DateTimeImmutable($nextMonth . '-01'))->format('m.Y')) ?> →</a>
+        <a class="btn btn-sm" href="<?= e($link(['date' => $window['prev']])) ?>">← Раньше</a>
+        <b><?= e($window['label']) ?></b>
+        <a class="btn btn-sm" href="<?= e($link(['date' => $window['next']])) ?>">Позже →</a>
     </div>
 
     <form method="post" action="/rates/day-price" class="stack">
         <?= csrf_field() ?>
         <input type="hidden" name="room_type_id" value="<?= (int)$typeId ?>">
-        <input type="hidden" name="month" value="<?= e($month) ?>">
+        <input type="hidden" name="view" value="<?= e($window['view']) ?>">
+        <input type="hidden" name="date" value="<?= e($window['from']) ?>">
 
-        <div class="room-price-cal">
-            <?php foreach ($days as $d): ?>
-                <label class="rpc-cell <?= $d['dow'] >= 6 ? 'is-weekend' : '' ?> <?= $d['rate'] ? 'is-custom' : '' ?>">
-                    <input type="checkbox" name="days[]" value="<?= e($d['date']) ?>">
-                    <span class="rpc-dow"><?= e(['', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'][$d['dow']]) ?></span>
-                    <b><?= (int)(new DateTimeImmutable($d['date']))->format('d') ?></b>
-                    <span class="rpc-price"><?= e(money($d['price'])) ?></span>
-                </label>
-            <?php endforeach; ?>
-        </div>
+        <?php foreach ($groups as $monthKey => $monthDays): ?>
+            <?php if ($isQuarter): ?>
+                <h3 class="rpc-month"><?= e($monthLabels[$monthKey] ?? $monthKey) ?></h3>
+            <?php endif; ?>
+            <div class="room-price-cal">
+                <?php foreach ($monthDays as $d): ?>
+                    <label class="rpc-cell <?= in_array($d['dow'], [5, 6], true) ? 'is-weekend' : '' ?> <?= $d['rate'] ? 'is-custom' : '' ?>">
+                        <input type="checkbox" name="days[]" value="<?= e($d['date']) ?>">
+                        <span class="rpc-dow"><?= e(['', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'][$d['dow']]) ?></span>
+                        <b><?= (int)(new DateTimeImmutable($d['date']))->format('d') ?></b>
+                        <span class="rpc-price"><?= e(money($d['price'])) ?></span>
+                    </label>
+                <?php endforeach; ?>
+            </div>
+        <?php endforeach; ?>
 
         <?php if (can('rates.edit')): ?>
             <div class="form-grid">
@@ -50,7 +81,7 @@
             </div>
             <div class="inline">
                 <button class="btn" type="submit" name="scope" value="selected">Применить к выбранным дням</button>
-                <button class="btn btn-sm" type="submit" name="scope" value="weekends">Всем выходным месяца</button>
+                <button class="btn btn-sm" type="submit" name="scope" value="weekends"><?= $window['view'] === 'month' ? 'Всем выходным месяца' : 'Всем выходным периода' ?></button>
             </div>
             <p class="muted small">Цена дня перекрывает сезонные правила. Базовую цену категории и сезонные периоды меняйте в разделе «Тарифы».</p>
         <?php endif; ?>

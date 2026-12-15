@@ -663,6 +663,9 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; widt
 .rpc-cell.is-custom .rpc-price { color: #8a5a00; font-weight: 600; }
 .rpc-dow { font-size: 11px; text-transform: uppercase; color: #8a93a3; }
 .rpc-price { font-size: 12px; }
+.view-switch .btn.is-active { background: var(--ink, #1b1917); color: #fff; }
+.rpc-month { margin: 18px 0 8px; font-size: 14px; color: #526070; }
+.rpc-month:first-of-type { margin-top: 0; }
 @media (max-width: 760px) {
     .room-price-cal { grid-template-columns: repeat(4, minmax(70px, 1fr)); }
 }

@@ -590,35 +590,36 @@ function page_rates_calendar(): void
     if ($typeId <= 0 && $types) {
         $typeId = (int)$types[0]['id'];
     }
-    $month = q('month');
-    if (!preg_match('/^\d{4}-\d{2}$/', $month)) {
-        $month = date('Y-m');
+    // Старые ссылки вида ?month=YYYY-MM продолжают открывать тот же месяц.
+    $anchor = q('date');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $anchor) && preg_match('/^\d{4}-\d{2}$/', q('month'))) {
+        $anchor = q('month') . '-01';
     }
-    $first = new DateTimeImmutable($month . '-01');
-    $last = $first->modify('last day of this month');
+    $window = rates_calendar_window(q('view'), $anchor);
+    $first = new DateTimeImmutable($window['from']);
+    $last = new DateTimeImmutable($window['to']);
+    // Окно включает последний день: rates_for_stay считает ночи до границы не включая её.
+    $afterLast = $last->modify('+1 day')->format('Y-m-d');
     $days = [];
     $prices = [];
     $dayRates = [];
     if ($typeId > 0) {
-        $prices = rates_for_stay($typeId, $first->format('Y-m-d'), $last->format('Y-m-d'));
+        $prices = rates_for_stay($typeId, $window['from'], $afterLast);
         $stmt = db()->prepare('SELECT * FROM rate_periods
             WHERE room_type_id = ? AND date_from = date_to
               AND date_from >= ? AND date_from <= ?');
-        $stmt->execute([$typeId, $first->format('Y-m-d'), $last->format('Y-m-d')]);
+        $stmt->execute([$typeId, $window['from'], $window['to']]);
         foreach ($stmt->fetchAll() as $p) {
             $dayRates[(string)$p['date_from']] = $p;
         }
     }
-    $cursor = $first;
-    while ($cursor <= $last) {
-        $d = $cursor->format('Y-m-d');
+    foreach (date_range($window['from'], $afterLast) as $d) {
         $days[] = [
             'date'  => $d,
-            'dow'   => (int)$cursor->format('N'),
+            'dow'   => (int)(new DateTimeImmutable($d))->format('N'),
             'price' => (float)($prices[$d] ?? 0),
             'rate'  => $dayRates[$d] ?? null,
         ];
-        $cursor = $cursor->modify('+1 day');
     }
     $type = null;
     foreach ($types as $t) {
@@ -632,12 +633,8 @@ function page_rates_calendar(): void
         'types'   => $types,
         'typeId'  => $typeId,
         'type'    => $type,
-        'month'   => $month,
-        'first'   => $first->format('Y-m-d'),
-        'last'    => $last->format('Y-m-d'),
+        'window'  => $window,
         'days'    => $days,
-        'prevMonth' => $first->modify('-1 month')->format('Y-m'),
-        'nextMonth' => $first->modify('+1 month')->format('Y-m'),
     ]);
 }
 

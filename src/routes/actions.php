@@ -763,30 +763,35 @@ function action_rate_day_price(): void
     $typeId = post_int('room_type_id');
     $price = post_float('price');
     $minStay = max(1, min(30, post_int('min_stay', 1)));
-    $month = post('month');
-    $scope = post('scope') === 'weekends' ? 'weekends' : 'selected';
-    if ($typeId <= 0 || $price <= 0 || !preg_match('/^\d{4}-\d{2}$/', $month)) {
-        flash('error', 'Категория, месяц и цена обязательны.');
-        redirect('/rates/calendar');
+    // Старые формы присылали month вместо date — поддерживаем оба варианта.
+    $anchor = post('date');
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $anchor) && preg_match('/^\d{4}-\d{2}$/', post('month'))) {
+        $anchor = post('month') . '-01';
     }
-    $first = new DateTimeImmutable($month . '-01');
-    $last = $first->modify('last day of this month');
+    $window = rates_calendar_window(post('view'), $anchor);
+    $back = '/rates/calendar?type=' . $typeId . '&view=' . $window['view'] . '&date=' . $window['from'];
+    $scope = post('scope') === 'weekends' ? 'weekends' : 'selected';
+    if ($typeId <= 0 || $price <= 0) {
+        flash('error', 'Категория и цена обязательны.');
+        redirect($back);
+    }
+    $afterLast = (new DateTimeImmutable($window['to']))->modify('+1 day')->format('Y-m-d');
 
     $dates = [];
     if ($scope === 'weekends') {
-        $cursor = $first;
-        while ($cursor <= $last) {
-            if ((int)$cursor->format('N') >= 6) {
-                $dates[] = $cursor->format('Y-m-d');
+        // Выходные ночи — пятница и суббота, как в расчёте цены.
+        foreach (date_range($window['from'], $afterLast) as $day) {
+            $dow = (int)(new DateTimeImmutable($day))->format('N');
+            if ($dow === 5 || $dow === 6) {
+                $dates[] = $day;
             }
-            $cursor = $cursor->modify('+1 day');
         }
     } else {
         foreach ((array)($_POST['days'] ?? []) as $day) {
             if (!is_string($day) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $day)) {
                 continue;
             }
-            if ($day < $first->format('Y-m-d') || $day > $last->format('Y-m-d')) {
+            if ($day < $window['from'] || $day > $window['to']) {
                 continue;
             }
             $dates[] = $day;
@@ -795,7 +800,7 @@ function action_rate_day_price(): void
     $dates = array_values(array_unique($dates));
     if (!$dates) {
         flash('error', 'Не выбрано ни одного дня.');
-        redirect('/rates/calendar?type=' . $typeId . '&month=' . $month);
+        redirect($back);
     }
 
     $del = db()->prepare("DELETE FROM rate_periods WHERE room_type_id = ? AND date_from = ? AND date_to = ? AND name = 'Цена дня'");
@@ -813,11 +818,11 @@ function action_rate_day_price(): void
         $pdo->rollBack();
         app_log('rate day price failed', ['type' => $typeId, 'error' => $e->getMessage()]);
         flash('error', 'Не удалось сохранить цены. Попробуйте ещё раз.');
-        redirect('/rates/calendar?type=' . $typeId . '&month=' . $month);
+        redirect($back);
     }
 
     flash('success', 'Цена обновлена для ' . count($dates) . ' дн.');
-    redirect('/rates/calendar?type=' . $typeId . '&month=' . $month);
+    redirect($back);
 }
 
 function action_rate_delete(): void
