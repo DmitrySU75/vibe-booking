@@ -166,6 +166,25 @@
                 <button class="btn" type="submit">Добавить платёж</button>
             </form>
 
+            <?php if ($paid > 0.009): ?>
+            <form method="post" action="/booking/<?= (int)$b['id'] ?>/refund" class="stack box">
+                <?= csrf_field() ?>
+                <b>Вернуть оплату</b>
+                <label>Сумма, ₽<input name="amount" value="<?= e(number_format($paid, 2, '.', '')) ?>"></label>
+                <label>Способ
+                    <select name="method">
+                        <?php foreach ($GLOBALS['APP_CONFIG']['payment_methods'] as $code => $label): ?>
+                            <?php if ($code === 'ONLINE') continue; ?>
+                            <option value="<?= e($code) ?>"><?= e($label) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label>Комментарий<input name="comment" maxlength="250" placeholder="Причина возврата"></label>
+                <p class="muted small">Оплачено сейчас: <?= e(money($paid)) ?>. Возврат уменьшает оплаченную сумму и поступления в отчётах.</p>
+                <button class="btn btn-danger" type="submit" data-confirm="Вернуть деньги по брони?">Оформить возврат</button>
+            </form>
+            <?php endif; ?>
+
             <form method="post" action="/booking/<?= (int)$b['id'] ?>/pay-link" class="stack box">
                 <?= csrf_field() ?>
                 <b>Ссылка на онлайн-оплату</b>

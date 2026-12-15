@@ -235,9 +235,9 @@ function page_grid(): void
     if ($roomIds !== []) {
         $in = implode(',', $roomIds);
         $one = static fn(string $sql): int => (int)db()->query($sql)->fetchColumn();
-        $stats['arrivals'] = $one("SELECT COUNT(*) FROM bookings WHERE date_in = '$today' AND room_id IN ($in) AND status IN ('PENDING','AWAITING','CONFIRMED')");
-        $stats['departures'] = $one("SELECT COUNT(*) FROM bookings WHERE date_out = '$today' AND room_id IN ($in) AND status IN ('CHECKIN','CONFIRMED')");
-        $stats['inhouse'] = $one("SELECT COUNT(*) FROM bookings WHERE date_in < '$today' AND date_out > '$today' AND room_id IN ($in) AND status = 'CHECKIN'");
+        $stats['arrivals'] = $one("SELECT COUNT(*) FROM bookings WHERE date_in = '$today' AND room_id IN ($in) AND status NOT IN ('CANCELLED','NOSHOW')");
+        $stats['departures'] = $one("SELECT COUNT(*) FROM bookings WHERE date_out = '$today' AND room_id IN ($in) AND status NOT IN ('CANCELLED','NOSHOW')");
+        $stats['inhouse'] = $one("SELECT COUNT(*) FROM bookings WHERE date_in <= '$today' AND date_out > '$today' AND room_id IN ($in) AND status = 'CHECKIN'");
         $stats['occupied'] = $one("SELECT COUNT(DISTINCT room_id) FROM bookings WHERE date_in <= '$today' AND date_out > '$today' AND room_id IN ($in) AND status IN ('PENDING','AWAITING','CONFIRMED','CHECKIN')");
         $stats['free'] = max(0, count($roomIds) - $stats['occupied']);
     }
@@ -553,6 +553,182 @@ function page_rates(): void
     ]);
 }
 
+/**
+ * Занятость по дням за период. Один запрос на весь диапазон вместо COUNT(*) на каждый день.
+ * $roomCond — готовое SQL-условие вида " AND room_id IN (1,2,3)" или пустая строка.
+ */
+function report_daily_occupancy(string $from, string $to, string $roomCond = ''): array
+{
+    $end = new DateTimeImmutable(date('Y-m-d', strtotime($to . ' +1 day')));
+    $days = [];
+    $cursor = new DateTimeImmutable($from);
+    while ($cursor < $end) {
+        $days[$cursor->format('Y-m-d')] = 0;
+        $cursor = $cursor->modify('+1 day');
+    }
+
+    $stmt = db()->prepare("SELECT date_in, date_out FROM bookings
+        WHERE status IN ('CONFIRMED','CHECKIN','CHECKOUT')
+          AND date_in < ? AND date_out > ?" . $roomCond);
+    $stmt->execute([$end->format('Y-m-d'), $from]);
+    $periodEndTs = $end->getTimestamp();
+    foreach ($stmt->fetchAll() as $row) {
+        $start = max(strtotime($from), strtotime((string)$row['date_in']));
+        $stop = min($periodEndTs, strtotime((string)$row['date_out']));
+        for ($ts = $start; $ts < $stop; $ts += 86400) {
+            $key = date('Y-m-d', $ts);
+            if (isset($days[$key])) {
+                $days[$key]++;
+            }
+        }
+    }
+
+    $out = [];
+    foreach ($days as $date => $occupied) {
+        $out[] = ['date' => $date, 'occupied' => $occupied];
+    }
+    return $out;
+}
+
+/**
+ * Календарь цен категории: цена каждого дня месяца и массовая правка на выбранные дни.
+ */
+function page_rates_calendar(): void
+{
+    $types = room_types_all(true);
+    $typeId = q_int('type', 0);
+    if ($typeId <= 0 && $types) {
+        $typeId = (int)$types[0]['id'];
+    }
+    $month = q('month');
+    if (!preg_match('/^\d{4}-\d{2}$/', $month)) {
+        $month = date('Y-m');
+    }
+    $first = new DateTimeImmutable($month . '-01');
+    $last = $first->modify('last day of this month');
+    $days = [];
+    $prices = [];
+    $dayRates = [];
+    if ($typeId > 0) {
+        $prices = rates_for_stay($typeId, $first->format('Y-m-d'), $last->format('Y-m-d'));
+        $stmt = db()->prepare('SELECT * FROM rate_periods
+            WHERE room_type_id = ? AND date_from = date_to
+              AND date_from >= ? AND date_from <= ?');
+        $stmt->execute([$typeId, $first->format('Y-m-d'), $last->format('Y-m-d')]);
+        foreach ($stmt->fetchAll() as $p) {
+            $dayRates[(string)$p['date_from']] = $p;
+        }
+    }
+    $cursor = $first;
+    while ($cursor <= $last) {
+        $d = $cursor->format('Y-m-d');
+        $days[] = [
+            'date'  => $d,
+            'dow'   => (int)$cursor->format('N'),
+            'price' => (float)($prices[$d] ?? 0),
+            'rate'  => $dayRates[$d] ?? null,
+        ];
+        $cursor = $cursor->modify('+1 day');
+    }
+    $type = null;
+    foreach ($types as $t) {
+        if ((int)$t['id'] === $typeId) {
+            $type = $t;
+            break;
+        }
+    }
+
+    view('rates_calendar', [
+        'types'   => $types,
+        'typeId'  => $typeId,
+        'type'    => $type,
+        'month'   => $month,
+        'first'   => $first->format('Y-m-d'),
+        'last'    => $last->format('Y-m-d'),
+        'days'    => $days,
+        'prevMonth' => $first->modify('-1 month')->format('Y-m'),
+        'nextMonth' => $first->modify('+1 month')->format('Y-m'),
+    ]);
+}
+
+/** CSV-выгрузка отчёта за период: сводка, категории, каналы, источники и занятость по дням. */
+function page_reports_export(): void
+{
+    $from = valid_date(q('from')) ?? date('Y-m-01');
+    $to = valid_date(q('to')) ?? date('Y-m-t');
+    if ($to <= $from) {
+        $to = date('Y-m-d', strtotime($from . ' +1 day'));
+    }
+    $locationSel = q_int('location', 0) > 0 ? q_int('location') : null;
+    $directionSel = q_int('direction', 0) > 0 ? q_int('direction') : null;
+    $scope = scope_directions($directionSel);
+    $stats = report_stats($from, $to, $locationSel, $directionSel, $scope);
+
+    $roomIds = [];
+    if ($locationSel !== null || $directionSel !== null || $scope !== null) {
+        foreach (rooms_all(false, $locationSel, $directionSel) as $rr) {
+            if ($scope !== null && !in_array((int)($rr['direction_id'] ?? 0), $scope, true)) {
+                continue;
+            }
+            $roomIds[] = (int)$rr['id'];
+        }
+    }
+    $roomCond = ($locationSel !== null || $directionSel !== null || $scope !== null)
+        ? ' AND room_id IN (' . implode(',', $roomIds ?: [0]) . ')'
+        : '';
+    $days = report_daily_occupancy($from, $to, $roomCond);
+
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="report-' . $from . '-' . $to . '.csv"');
+    header('Cache-Control: no-store');
+
+    $out = fopen('php://output', 'w');
+    if ($out === false) {
+        exit;
+    }
+    // BOM, чтобы Excel открыл кириллицу без «кракозябр»; разделитель — точка с запятой.
+    fwrite($out, "\xEF\xBB\xBF");
+    $line = static function (array $cells) use ($out): void {
+        fputcsv($out, $cells, ';');
+    };
+
+    $line(['Отчёт', $from, $to]);
+    $line(['Загрузка, %', $stats['occupancy']]);
+    $line(['Продано ночей', $stats['occupied_nights']]);
+    $line(['Выручка броней', $stats['revenue']]);
+    $line(['Поступления', $stats['cash']]);
+    $line(['ADR', $stats['adr']]);
+    $line(['RevPAR', $stats['revpar']]);
+    $line(['Дебиторка', $stats['debt_total']]);
+    $line([]);
+
+    $line(['Категории', 'Броней', 'Выручка']);
+    foreach ($stats['by_type'] as $t) {
+        $line([(string)$t['name'], (int)$t['cnt'], (float)$t['revenue']]);
+    }
+    $line([]);
+
+    $line(['Каналы', 'Броней', 'Выручка']);
+    foreach ($stats['channels'] as $c) {
+        $line([(string)$c['name'], (int)$c['cnt'], (float)$c['revenue']]);
+    }
+    $line([]);
+
+    $line(['Источники', 'Броней', 'Выручка']);
+    foreach ($stats['sources'] as $s) {
+        $line([(string)($GLOBALS['APP_CONFIG']['sources'][$s['source']] ?? $s['source']), (int)$s['cnt'], (float)$s['revenue']]);
+    }
+    $line([]);
+
+    $line(['Дата', 'Занято номеров']);
+    foreach ($days as $d) {
+        $line([$d['date'], (int)$d['occupied']]);
+    }
+
+    fclose($out);
+    exit;
+}
+
 function page_reports(): void
 {
     $from = valid_date(q('from')) ?? date('Y-m-01');
@@ -578,18 +754,7 @@ function page_reports(): void
     $roomCond = $hasFilter ? ' AND room_id IN (' . implode(',', $roomIds ?: [0]) . ')' : '';
 
     // Разбивка по дням
-    $days = [];
-    $cursor = new DateTimeImmutable($from);
-    $end = new DateTimeImmutable(date('Y-m-d', strtotime($to . ' +1 day')));
-    while ($cursor < $end) {
-        $day = $cursor->format('Y-m-d');
-        $stmt = db()->prepare("SELECT COUNT(*) FROM bookings WHERE status IN ('CONFIRMED','CHECKIN','CHECKOUT')
-            AND date_in <= ? AND date_out > ?" . $roomCond);
-        $stmt->execute([$day, $day]);
-        $occ = (int)$stmt->fetchColumn();
-        $days[] = ['date' => $day, 'occupied' => $occ];
-        $cursor = $cursor->modify('+1 day');
-    }
+    $days = report_daily_occupancy($from, $to, $roomCond);
 
     view('reports', [
         'from' => $from,

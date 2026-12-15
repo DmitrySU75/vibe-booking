@@ -90,6 +90,8 @@ return [
         name VARCHAR(60) NOT NULL,
         floor VARCHAR(20) NOT NULL DEFAULT '',
         status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+        housekeeping_status VARCHAR(16) NOT NULL DEFAULT 'CLEAN',
+        housekeeping_at DATETIME NULL,
         hourly_enabled TINYINT(1) NOT NULL DEFAULT 0,
         hourly_from VARCHAR(5) NOT NULL DEFAULT '08:00',
         hourly_to VARCHAR(5) NOT NULL DEFAULT '22:00',

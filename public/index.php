@@ -87,6 +87,30 @@ if (preg_match('#^/amenity-icon/([a-zA-Z0-9_\-]+\.(?:svg|png|webp|jpg))$#', $pat
 }
 
 // Установщик обслуживается напрямую, пока система не настроена.
+// Health-check: отвечает всегда, даже когда база недоступна, — нужен мониторингу и публикации.
+// Намеренно не раскрывает ни путей, ни версий библиотек, ни данных портала.
+if ($path === '/api/health' && $method === 'GET') {
+    $dbOk = true;
+    $dbError = '';
+    $schemaVersion = '';
+    try {
+        $pdo = db();
+        $st = $pdo->query("SELECT v FROM schema_meta WHERE k = 'seed_version'");
+        $schemaVersion = (string)($st ? $st->fetchColumn() : '');
+    } catch (Throwable $e) {
+        $dbOk = false;
+        $dbError = $e instanceof DbUnavailable ? 'unavailable' : 'error';
+    }
+    json_out([
+        'ok'        => $dbOk,
+        'app'       => (string)($config['app_name'] ?? 'booking'),
+        'time'      => date('c'),
+        'db'        => $dbOk ? 'ok' : $dbError,
+        'installed' => is_file(dirname(__DIR__) . '/storage/installed.lock'),
+        'schema'    => $schemaVersion,
+    ], $dbOk ? 200 : 503);
+}
+
 if ($path === '/install.php') {
     $installer = dirname(__DIR__) . '/install.php';
     if (is_file($installer)) {
@@ -348,6 +372,12 @@ function dispatch(string $method, string $path): void
         action_booking_payment((int)$m[1]);
         return;
     }
+    if (preg_match('#^/booking/(\d+)/refund$#', $path, $m) && $method === 'POST') {
+        require_perm('payment.edit');
+        csrf_check();
+        action_booking_refund((int)$m[1]);
+        return;
+    }
     if (preg_match('#^/booking/(\d+)/pay-link$#', $path, $m) && $method === 'POST') {
         require_perm('payment.edit');
         csrf_check();
@@ -428,6 +458,13 @@ function dispatch(string $method, string $path): void
         action_room_save();
         return;
     }
+
+    if ($path === '/rooms/housekeeping' && $method === 'POST') {
+        require_perm('rooms.edit');
+        csrf_check();
+        action_room_housekeeping();
+        return;
+    }
     if ($path === '/rooms/delete' && $method === 'POST') {
         require_perm('rooms.edit');
         csrf_check();
@@ -463,9 +500,25 @@ function dispatch(string $method, string $path): void
         action_rate_delete();
         return;
     }
+    if ($path === '/rates/calendar' && $method === 'GET') {
+        require_perm('rates.view');
+        page_rates_calendar();
+        return;
+    }
+    if ($path === '/rates/day-price' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_rate_day_price();
+        return;
+    }
     if ($path === '/reports' && $method === 'GET') {
         require_perm('reports.view');
         page_reports();
+        return;
+    }
+    if ($path === '/reports/export.csv' && $method === 'GET') {
+        require_perm('reports.view');
+        page_reports_export();
         return;
     }
     if ($path === '/staff' && $method === 'GET') {

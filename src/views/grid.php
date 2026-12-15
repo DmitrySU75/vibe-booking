@@ -78,8 +78,8 @@
     <div class="grid-stats">
         <span>Сегодня заездов: <b><?= (int)$stats['arrivals'] ?></b></span>
         <span>Выездов: <b><?= (int)$stats['departures'] ?></b></span>
-        <span>Проживают: <b><?= (int)$stats['inhouse'] ?></b></span>
-        <span>Свободно: <b><?= (int)$stats['free'] ?></b> из <?= count($rooms) ?></span>
+        <span title="Брони в статусе «Заселён» на сегодняшнюю ночь (включая заехавших сегодня)">Проживают: <b><?= (int)$stats['inhouse'] ?></b></span>
+        <span title="Свободные номера на сегодняшнюю ночь: из общего числа вычитаются все активные брони (новая, ожидает оплаты, подтверждена, заселён)">Свободно: <b><?= (int)$stats['free'] ?></b> из <?= count($rooms) ?></span>
     </div>
 <?php endif; ?>
 
@@ -109,6 +109,8 @@
                         <th class="grid-room">
                             <span class="room-name"><?= e($row['room']['name']) ?></span>
                             <span class="muted"><?= e($row['room']['floor']) ?></span>
+                            <?php $hk = (string)($row['room']['housekeeping_status'] ?? 'CLEAN'); ?>
+                            <span class="hk-badge hk-<?= e(strtolower($hk)) ?>" title="Состояние уборки"><?= e(housekeeping_labels()[$hk] ?? $hk) ?></span>
                         </th>
                         <?php foreach ($row['cells'] as $i => $cell): ?>
                             <td class="grid-cell hg-cell <?= e($cell['state']) ?>"
@@ -169,6 +171,21 @@
                 <th class="grid-room">
                     <span class="room-name"><?= e($room['name']) ?></span>
                     <span class="muted"><?= e($room['floor']) ?></span>
+                    <?php $hk = (string)($room['housekeeping_status'] ?? 'CLEAN'); ?>
+                    <?php if (can('rooms.edit')): ?>
+                        <form method="post" action="/rooms/housekeeping" class="hk-form">
+                            <?= csrf_field() ?>
+                            <input type="hidden" name="room_id" value="<?= (int)$room['id'] ?>">
+                            <input type="hidden" name="back" value="<?= e((string)($_SERVER['REQUEST_URI'] ?? '/grid')) ?>">
+                            <select name="status" data-autosubmit class="hk-select hk-<?= e(strtolower($hk)) ?>" title="Состояние уборки">
+                                <?php foreach (housekeeping_labels() as $code => $label): ?>
+                                    <option value="<?= e($code) ?>" <?= $hk === $code ? 'selected' : '' ?>><?= e($label) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </form>
+                    <?php else: ?>
+                        <span class="hk-badge hk-<?= e(strtolower($hk)) ?>"><?= e(housekeeping_labels()[$hk] ?? $hk) ?></span>
+                    <?php endif; ?>
                 </th>
                 <?php
                 $items = $busy[(int)$room['id']] ?? [];

@@ -355,6 +355,8 @@ function db_upgrade(PDO $pdo): void
             'location_id' => "INT UNSIGNED NULL",
         ],
         'rooms' => [
+            'housekeeping_status' => "VARCHAR(16) NOT NULL DEFAULT 'CLEAN'",
+            'housekeeping_at'     => "DATETIME NULL",
             'hourly_enabled'     => "TINYINT(1) NOT NULL DEFAULT 0",
             'hourly_from'        => "VARCHAR(5) NOT NULL DEFAULT '08:00'",
             'hourly_to'          => "VARCHAR(5) NOT NULL DEFAULT '22:00'",
@@ -431,6 +433,8 @@ function db_upgrade(PDO $pdo): void
             'location_id' => 'INTEGER NULL',
         ],
         'rooms' => [
+            'housekeeping_status' => "VARCHAR(16) NOT NULL DEFAULT 'CLEAN'",
+            'housekeeping_at'     => "DATETIME NULL",
             'hourly_enabled'     => 'INTEGER NOT NULL DEFAULT 0',
             'hourly_from'        => "TEXT NOT NULL DEFAULT '08:00'",
             'hourly_to'          => "TEXT NOT NULL DEFAULT '22:00'",

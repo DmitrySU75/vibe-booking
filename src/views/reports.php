@@ -33,7 +33,10 @@
     <div class="kpi"><span>Выручка броней</span><b><?= e(money($stats['revenue'])) ?></b><em>поступления <?= e(money($stats['cash'])) ?></em></div>
     <div class="kpi"><span>ADR</span><b><?= e(money($stats['adr'])) ?></b><em>средний чек за ночь</em></div>
     <div class="kpi"><span>RevPAR</span><b><?= e(money($stats['revpar'])) ?></b><em>доход на номер</em></div>
+    <div class="kpi"><span>Дебиторка</span><b><?= e(money((float)$stats['debt_total'])) ?></b><em>не оплачено по живым броням</em></div>
 </section>
+
+<p><a class="btn btn-sm" href="/reports/export.csv?<?= e(http_build_query(['from' => $from, 'to' => $to, 'location' => $locationSel ?: 0, 'direction' => $directionSel ?: 0])) ?>">Выгрузить CSV</a></p>
 
 <div class="cols">
     <section class="card">
@@ -80,7 +83,49 @@
             </table>
         <?php endif; ?>
     </section>
+
+    <section class="card">
+        <h2>Каналы продаж</h2>
+        <?php if (!$stats['channels']): ?>
+            <p class="empty">За период броней нет.</p>
+        <?php else: ?>
+            <table class="tbl">
+                <thead><tr><th>Канал</th><th>Броней</th><th>Выручка</th></tr></thead>
+                <tbody>
+                <?php foreach ($stats['channels'] as $c): ?>
+                    <tr>
+                        <td><?= e((string)$c['name']) ?></td>
+                        <td><?= (int)$c['cnt'] ?></td>
+                        <td><?= e(money((float)$c['revenue'])) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+    </section>
 </div>
+
+<section class="card">
+    <h2>Дебиторка по живым броням</h2>
+    <?php if (!$stats['debts']): ?>
+        <p class="empty">Долгов нет — все живые брони оплачены.</p>
+    <?php else: ?>
+        <table class="tbl">
+            <thead><tr><th>Бронь</th><th>Заезд</th><th>Сумма</th><th>Оплачено</th><th>Долг</th></tr></thead>
+            <tbody>
+            <?php foreach ($stats['debts'] as $d): ?>
+                <tr>
+                    <td><a class="link" href="/booking/<?= (int)$d['id'] ?>">#<?= (int)$d['id'] ?> <?= e((string)$d['code']) ?></a></td>
+                    <td><?= e(dd((string)$d['date_in'])) ?> — <?= e(dd((string)$d['date_out'])) ?></td>
+                    <td><?= e(money((float)$d['total'])) ?></td>
+                    <td><?= e(money((float)$d['paid'])) ?></td>
+                    <td><b><?= e(money(max(0.0, (float)$d['total'] - (float)$d['paid']))) ?></b></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    <?php endif; ?>
+</section>
 
 <section class="card">
     <h2>Занятость по дням</h2>

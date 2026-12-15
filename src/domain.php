@@ -128,10 +128,20 @@ function object_profile_update(int $id, array $d): void
  */
 function booking_autoclose(): int
 {
+    $today = date('Y-m-d');
+    $roomStmt = db()->prepare("SELECT DISTINCT room_id FROM bookings
+        WHERE status IN ('CHECKIN', 'CONFIRMED') AND date_out < ? AND room_id > 0");
+    $roomStmt->execute([$today]);
+    $roomIds = array_map('intval', $roomStmt->fetchAll(PDO::FETCH_COLUMN));
+
     $stmt = db()->prepare("UPDATE bookings SET status = 'CHECKOUT'
         WHERE status IN ('CHECKIN', 'CONFIRMED') AND date_out < ?");
-    $stmt->execute([date('Y-m-d')]);
-    return $stmt->rowCount();
+    $stmt->execute([$today]);
+    $closed = $stmt->rowCount();
+    foreach ($roomIds as $rid) {
+        room_mark_dirty($rid);
+    }
+    return $closed;
 }
 
 function room_types_all(bool $onlyActive = false): array
@@ -354,6 +364,55 @@ function room_get(int $roomId): ?array
     $stmt->execute([$roomId]);
     $row = $stmt->fetch();
     return $row ?: null;
+}
+
+/**
+ * Состояние уборки номера: CLEAN (готов), DIRTY (грязный после выезда),
+ * CLEANING (в уборке), INSPECT (на проверке). Неизвестное значение — CLEAN.
+ */
+function housekeeping_labels(): array
+{
+    return [
+        'CLEAN'    => 'Готов',
+        'DIRTY'    => 'Грязный',
+        'CLEANING' => 'В уборке',
+        'INSPECT'  => 'На проверке',
+    ];
+}
+
+function room_set_housekeeping(int $roomId, string $status, ?string $user = null): bool
+{
+    if (!array_key_exists($status, housekeeping_labels())) {
+        return false;
+    }
+    $stmt = db()->prepare('UPDATE rooms SET housekeeping_status = ?, housekeeping_at = NOW() WHERE id = ?');
+    $stmt->execute([$status, $roomId]);
+    if ($stmt->rowCount() === 0) {
+        return false;
+    }
+    if (function_exists('audit_write')) {
+        audit_write([
+            'scope'     => 'room',
+            'action'    => 'housekeeping',
+            'entity_id' => $roomId,
+            'field'     => 'housekeeping_status',
+            'new_value' => $status,
+        ]);
+    }
+    if ($user !== null && function_exists('app_log')) {
+        app_log('housekeeping set', ['room' => $roomId, 'status' => $status, 'user' => $user]);
+    }
+    return true;
+}
+
+/** Помечает номер грязным, когда гость выехал (CHECKOUT). */
+function room_mark_dirty(int $roomId): void
+{
+    if ($roomId <= 0) {
+        return;
+    }
+    db()->prepare("UPDATE rooms SET housekeeping_status = 'DIRTY', housekeeping_at = NOW()
+        WHERE id = ? AND housekeeping_status <> 'DIRTY'")->execute([$roomId]);
 }
 
 /**
@@ -1210,6 +1269,58 @@ function payment_add(int $bookingId, float $amount, string $method, string $comm
     }
 }
 
+/**
+ * Возврат оплаты: пишется отрицательной суммой, поэтому booking_paid и отчёты
+ * автоматически учитывают возврат как уменьшение поступлений.
+ * Возврат больше, чем реально оплачено, запрещён.
+ */
+function payment_refund(int $bookingId, float $amount, string $method, string $comment, string $user): array
+{
+    if ($amount <= 0) {
+        return ['ok' => false, 'error' => 'Сумма возврата должна быть больше нуля.'];
+    }
+    if (!booking_get($bookingId)) {
+        return ['ok' => false, 'error' => 'Бронь не найдена.'];
+    }
+    $paid = booking_paid($bookingId);
+    if ($paid <= 0) {
+        return ['ok' => false, 'error' => 'По брони нет оплат — возвращать нечего.'];
+    }
+    if ($amount > $paid + 0.01) {
+        return ['ok' => false, 'error' => 'Сумма возврата больше оплаченной (' . money($paid) . ').'];
+    }
+    $amount = round($amount, 2);
+    $note = 'Возврат' . ($comment !== '' ? ': ' . $comment : '');
+
+    db()->prepare('INSERT INTO payments (booking_id, amount, method, provider, status, external_id, paid_at, comment, created_by)
+        VALUES (?,?,?,?,?,?,NOW(),?,?)')
+        ->execute([$bookingId, -$amount, $method, '', 'PAID', '', mb_substr($note, 0, 250), $user]);
+
+    $newPaid = booking_paid($bookingId);
+    db()->prepare('UPDATE bookings SET prepaid = ?, updated_at = NOW() WHERE id = ?')->execute([$newPaid, $bookingId]);
+    booking_log($bookingId, $user, 'refund', ['amount' => $amount, 'method' => $method, 'comment' => $comment]);
+    if (function_exists('audit_write')) {
+        audit_write([
+            'scope'     => 'booking',
+            'action'    => 'refund',
+            'entity_id' => $bookingId,
+            'field'     => 'prepaid',
+            'old_value' => (string)$paid,
+            'new_value' => (string)$newPaid,
+        ]);
+    }
+    if (function_exists('notify_event')) {
+        notify_event('payment_refunded', $bookingId);
+    }
+    if (function_exists('one_c_push')) {
+        one_c_push('booking_updated', booking_get($bookingId));
+    }
+    if (function_exists('group_recalc_for_booking')) {
+        group_recalc_for_booking($bookingId);
+    }
+    return ['ok' => true, 'paid' => $newPaid];
+}
+
 /* ---------- Отчёты ---------- */
 
 function report_stats(string $from, string $to, ?int $locationId = null, ?int $directionId = null, ?array $scopeDirections = null): array
@@ -1285,6 +1396,32 @@ function report_stats(string $from, string $to, ?int $locationId = null, ?int $d
     $stmt->execute([$from, $to]);
     $byType = $stmt->fetchAll();
 
+    // Каналы продаж: свои (SITE/MANUAL/API) и подключённые каналы по имени.
+    $stmt = db()->prepare("SELECT COALESCE(NULLIF(c.name, ''), 'Прямые продажи') AS name,
+            COUNT(b.id) AS cnt, COALESCE(SUM(b.total),0) AS revenue
+        FROM bookings b
+        LEFT JOIN channels c ON c.id = b.channel_id
+        WHERE b.status IN ('CONFIRMED','CHECKIN','CHECKOUT') AND b.date_in >= ? AND b.date_in < ?" . $condB . "
+        GROUP BY c.id, c.name ORDER BY revenue DESC");
+    $stmt->execute([$from, $to]);
+    $channels = $stmt->fetchAll();
+
+    // Дебиторка: живые брони, где оплачено меньше суммы брони.
+    $stmt = db()->prepare("SELECT b.id, b.code, b.date_in, b.date_out, b.total,
+            COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id AND p.status = 'PAID'), 0) AS paid
+        FROM bookings b
+        WHERE b.status IN ('CONFIRMED','CHECKIN')
+          AND b.date_out >= ?
+          AND b.total > COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id AND p.status = 'PAID'), 0)" . $condB . "
+        ORDER BY (b.total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id = b.id AND p.status = 'PAID'), 0)) DESC
+        LIMIT 100");
+    $stmt->execute([date('Y-m-d')]);
+    $debts = $stmt->fetchAll();
+    $debtTotal = 0.0;
+    foreach ($debts as $d) {
+        $debtTotal += max(0.0, (float)$d['total'] - (float)$d['paid']);
+    }
+
     return [
         'days' => $days,
         'rooms_total' => $roomsTotal,
@@ -1298,6 +1435,9 @@ function report_stats(string $from, string $to, ?int $locationId = null, ?int $d
         'revpar' => $revpar,
         'sources' => $sources,
         'by_type' => $byType,
+        'channels' => $channels,
+        'debts' => $debts,
+        'debt_total' => $debtTotal,
     ];
 }
 

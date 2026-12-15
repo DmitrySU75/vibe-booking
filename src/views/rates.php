@@ -17,6 +17,7 @@
         </label>
         <noscript><button class="btn btn-sm" type="submit">Показать</button></noscript>
     </form>
+    <a class="btn btn-sm" href="/rates/calendar">Календарь цен</a>
 </header>
 
 <div class="cols">

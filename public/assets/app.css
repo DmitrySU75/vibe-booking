@@ -614,3 +614,55 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; widt
     font-weight: 400;
     margin: 0;
 }
+
+/* Состояние уборки номера в шахматке */
+.hk-badge,
+.hk-select {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+.hk-clean    { background: #e7f6ec; color: #1d6b38; border-color: #bfe4cb; }
+.hk-dirty    { background: #fdeaea; color: #9b1c1c; border-color: #f3c4c4; }
+.hk-cleaning { background: #fff4db; color: #8a5a00; border-color: #f0d9a8; }
+.hk-inspect  { background: #e8effd; color: #1f4e9e; border-color: #c4d6f6; }
+.hk-select {
+    appearance: none;
+    cursor: pointer;
+    font-family: inherit;
+}
+.hk-form { display: inline-block; margin: 0; }
+
+/* Календарь цен категории */
+.room-price-cal {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(88px, 1fr));
+    gap: 6px;
+}
+.rpc-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px;
+    border: 1px solid var(--line, #dfe3ea);
+    border-radius: 8px;
+    background: #fff;
+    cursor: pointer;
+    font-weight: 400;
+    margin: 0;
+}
+.rpc-cell input { position: absolute; opacity: 0; pointer-events: none; }
+.rpc-cell:has(input:checked) { border-color: #2f6feb; box-shadow: 0 0 0 2px rgba(47, 111, 235, .15); }
+.rpc-cell.is-weekend { background: #f7f9fc; }
+.rpc-cell.is-custom .rpc-price { color: #8a5a00; font-weight: 600; }
+.rpc-dow { font-size: 11px; text-transform: uppercase; color: #8a93a3; }
+.rpc-price { font-size: 12px; }
+@media (max-width: 760px) {
+    .room-price-cal { grid-template-columns: repeat(4, minmax(70px, 1fr)); }
+}

@@ -262,6 +262,9 @@ function action_booking_status(int $id): void
             if (function_exists('group_recalc_for_booking')) {
                 group_recalc_for_booking($id);
             }
+            if ($status === 'CHECKOUT') {
+                room_mark_dirty((int)($booking['room_id'] ?? 0));
+            }
         }
         flash('success', 'Статус брони обновлён.');
     }
@@ -307,6 +310,22 @@ function action_booking_payment(int $id): void
     notify_event('payment_received', $id);
     one_c_push('payment_received', booking_get($id));
     flash('success', 'Оплата зафиксирована.');
+    redirect('/booking/' . $id);
+}
+
+function action_booking_refund(int $id): void
+{
+    $amount = post_float('amount');
+    $method = post('method', 'CASH');
+    if (!isset($GLOBALS['APP_CONFIG']['payment_methods'][$method]) || $method === 'ONLINE') {
+        $method = 'CASH';
+    }
+    $result = payment_refund($id, $amount, $method, post('comment'), user_label());
+    if (!$result['ok']) {
+        flash('error', (string)$result['error']);
+        redirect('/booking/' . $id);
+    }
+    flash('success', 'Возврат оформлен.');
     redirect('/booking/' . $id);
 }
 
@@ -590,6 +609,25 @@ function action_room_save(): void
     redirect('/rooms');
 }
 
+function action_room_housekeeping(): void
+{
+    $roomId = post_int('room_id');
+    $status = strtoupper(post('status'));
+    if ($roomId <= 0 || !array_key_exists($status, housekeeping_labels())) {
+        flash('error', 'Неизвестное состояние уборки.');
+        redirect('/grid');
+    }
+    if (!room_set_housekeeping($roomId, $status, user_label())) {
+        flash('error', 'Номер не найден.');
+        redirect('/grid');
+    }
+    $back = (string)post('back');
+    if ($back === '' || !str_starts_with($back, '/')) {
+        $back = '/grid';
+    }
+    redirect($back);
+}
+
 function action_room_delete(): void
 {
     $id = post_int('id');
@@ -714,6 +752,72 @@ function action_rate_save(): void
     }
     flash('success', 'Тариф сохранён.');
     redirect('/rates');
+}
+
+/**
+ * Массовая цена на дни: «Цена дня» с высоким приоритетом перекрывает сезонные правила.
+ * Область — выбранные дни месяца или все выходные месяца.
+ */
+function action_rate_day_price(): void
+{
+    $typeId = post_int('room_type_id');
+    $price = post_float('price');
+    $minStay = max(1, min(30, post_int('min_stay', 1)));
+    $month = post('month');
+    $scope = post('scope') === 'weekends' ? 'weekends' : 'selected';
+    if ($typeId <= 0 || $price <= 0 || !preg_match('/^\d{4}-\d{2}$/', $month)) {
+        flash('error', 'Категория, месяц и цена обязательны.');
+        redirect('/rates/calendar');
+    }
+    $first = new DateTimeImmutable($month . '-01');
+    $last = $first->modify('last day of this month');
+
+    $dates = [];
+    if ($scope === 'weekends') {
+        $cursor = $first;
+        while ($cursor <= $last) {
+            if ((int)$cursor->format('N') >= 6) {
+                $dates[] = $cursor->format('Y-m-d');
+            }
+            $cursor = $cursor->modify('+1 day');
+        }
+    } else {
+        foreach ((array)($_POST['days'] ?? []) as $day) {
+            if (!is_string($day) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $day)) {
+                continue;
+            }
+            if ($day < $first->format('Y-m-d') || $day > $last->format('Y-m-d')) {
+                continue;
+            }
+            $dates[] = $day;
+        }
+    }
+    $dates = array_values(array_unique($dates));
+    if (!$dates) {
+        flash('error', 'Не выбрано ни одного дня.');
+        redirect('/rates/calendar?type=' . $typeId . '&month=' . $month);
+    }
+
+    $del = db()->prepare("DELETE FROM rate_periods WHERE room_type_id = ? AND date_from = ? AND date_to = ? AND name = 'Цена дня'");
+    $ins = db()->prepare('INSERT INTO rate_periods (room_type_id, location_id, name, date_from, date_to, price, min_stay, priority)
+        VALUES (?, NULL, ?, ?, ?, ?, ?, 40)');
+    $pdo = db();
+    $pdo->beginTransaction();
+    try {
+        foreach ($dates as $day) {
+            $del->execute([$typeId, $day, $day]);
+            $ins->execute([$typeId, 'Цена дня', $day, $day, $price, $minStay]);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        app_log('rate day price failed', ['type' => $typeId, 'error' => $e->getMessage()]);
+        flash('error', 'Не удалось сохранить цены. Попробуйте ещё раз.');
+        redirect('/rates/calendar?type=' . $typeId . '&month=' . $month);
+    }
+
+    flash('success', 'Цена обновлена для ' . count($dates) . ' дн.');
+    redirect('/rates/calendar?type=' . $typeId . '&month=' . $month);
 }
 
 function action_rate_delete(): void
