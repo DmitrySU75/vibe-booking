@@ -40,9 +40,11 @@
     });
 
     // Подсказка при уходе с несохранённой формы.
-    // Служебные селекты (без name, data-scope, data-autosubmit, hidden) и
-    // автозаполнение браузера не считаются правкой; возврат к исходному
-    // значению снимает флаг изменений.
+    // Правкой считается только то, что сотрудник ввёл сам, — поле было в фокусе.
+    // Значения, подставленные браузером (автозаполнение логина, имени, телефона)
+    // или скриптом (каскад локация → направление, автоцены), правкой не являются
+    // и становятся новой точкой отсчёта. Возврат к исходному значению снимает флаг.
+    // Формы с data-no-guard и формы без единого сохраняемого поля не проверяются.
     function fieldValue(el) {
         if (el.type === 'checkbox' || el.type === 'radio') {
             return el.checked ? '1' : '0';
@@ -54,10 +56,11 @@
         return el.name + (el.type === 'radio' || el.type === 'checkbox' ? ':' + el.value : '');
     }
 
+    var untrackedTypes = ['hidden', 'password', 'submit', 'button', 'reset', 'image'];
+
     function trackable(el) {
         return !!el.name
-            && el.type !== 'hidden'
-            && el.type !== 'password'
+            && untrackedTypes.indexOf(el.type) === -1
             && !el.readOnly
             && !el.disabled
             && !el.hasAttribute('data-scope')
@@ -76,52 +79,95 @@
     }
 
     var trackedForms = [];
-    document.querySelectorAll('form.stack').forEach(function (form) {
-        var state = { form: form, initial: formSnapshot(form), touched: new Set(), dirty: false };
-        function recompute() {
-            var now = formSnapshot(form);
-            state.dirty = false;
-            // Считаем правкой только то, что сотрудник изменил сам: значения,
-            // переставленные скриптом (каскад локация → направление, автоцены),
-            // предупреждение не вызывают.
-            state.touched.forEach(function (key) {
-                if (state.initial.get(key) !== now.get(key)) {
-                    state.dirty = true;
-                }
-            });
+
+    function stateFor(form) {
+        for (var i = 0; i < trackedForms.length; i++) {
+            if (trackedForms[i].form === form) {
+                return trackedForms[i];
+            }
         }
-        form.addEventListener('input', function (event) {
-            if (event.isTrusted && trackable(event.target)) {
-                state.touched.add(fieldKey(event.target));
-                recompute();
+        return null;
+    }
+
+    function recompute(state) {
+        var now = formSnapshot(state.form);
+        state.dirty = false;
+        // Сравниваем только поля, изменённые сотрудником: значения, переставленные
+        // скриптом, предупреждение не вызывают.
+        state.touched.forEach(function (key) {
+            if (state.initial.get(key) !== now.get(key)) {
+                state.dirty = true;
             }
         });
-        form.addEventListener('change', function (event) {
-            if (event.isTrusted && trackable(event.target)) {
-                state.touched.add(fieldKey(event.target));
-                recompute();
-            }
-        });
-        form.addEventListener('submit', function () {
+    }
+
+    function markClean(form) {
+        var state = stateFor(form);
+        if (state) {
             state.dirty = false;
             state.touched.clear();
+        }
+    }
+
+    function noteChange(event) {
+        var target = event.target;
+        var form = target && target.form;
+        if (!form) {
+            return;
+        }
+        var state = stateFor(form);
+        if (!state || !trackable(target)) {
+            return;
+        }
+        var key = fieldKey(target);
+        var choice = target.type === 'checkbox' || target.type === 'radio';
+        // Без фокуса значение подставил браузер (автозаполнение) или скрипт
+        // (каскад, автоцены) — это не правка, а новая точка отсчёта.
+        if (!choice && document.activeElement !== target) {
+            state.initial.set(key, fieldValue(target));
+            state.touched.delete(key);
+            recompute(state);
+            return;
+        }
+        state.touched.add(key);
+        recompute(state);
+    }
+
+    document.querySelectorAll('form.stack').forEach(function (form) {
+        if (form.hasAttribute('data-no-guard')) {
+            return;
+        }
+        var state = { form: form, initial: formSnapshot(form), touched: new Set(), dirty: false };
+        form.addEventListener('input', noteChange);
+        form.addEventListener('change', noteChange);
+        form.addEventListener('submit', function () { markClean(form); });
+        form.addEventListener('reset', function () {
+            window.setTimeout(function () {
+                state.initial = formSnapshot(form);
+                markClean(form);
+            }, 0);
         });
         trackedForms.push(state);
     });
 
+    // Любой программный сабмит (фильтры с data-autosubmit, кнопки-скрипты)
+    // снимает предупреждение, иначе оно всплывает уже после сохранения.
+    var nativeSubmit = window.HTMLFormElement && HTMLFormElement.prototype.submit;
+    if (nativeSubmit) {
+        HTMLFormElement.prototype.submit = function () {
+            markClean(this);
+            return nativeSubmit.apply(this, arguments);
+        };
+    }
+
     // Доступ снаружи замыкания для сброса флага перед программным сабмитом фильтров.
-    window.avsMarkFormClean = function (form) {
-        trackedForms.forEach(function (s) {
-            if (s.form === form) {
-                s.dirty = false;
-                s.touched.clear();
-            }
-        });
+    window.avsMarkFormClean = markClean;
+    window.avsAnyDirty = function () {
+        return trackedForms.some(function (s) { return s.dirty; });
     };
 
     window.addEventListener('beforeunload', function (event) {
-        var anyDirty = trackedForms.some(function (s) { return s.dirty; });
-        if (anyDirty) {
+        if (window.avsAnyDirty()) {
             event.preventDefault();
             event.returnValue = '';
         }
