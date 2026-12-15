@@ -76,9 +76,12 @@ function php_cli_binary(): string
         $candidates[] = PHP_BINARY;
     }
     $dir = defined('PHP_BINDIR') ? PHP_BINDIR : '';
-    foreach ([$dir . '/php', '/usr/bin/php', '/usr/local/bin/php', '/opt/php/bin/php'] as $path) {
-        if ($path !== '/php' && $path !== '') {
-            $candidates[] = $path;
+    $names = ['php', 'php' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION];
+    foreach ($names as $name) {
+        foreach ([$dir, '/usr/bin', '/usr/local/bin', '/opt/php/bin', '/opt/remi/php' . PHP_MAJOR_VERSION . '/root/usr/bin'] as $base) {
+            if ($base !== '') {
+                $candidates[] = rtrim($base, '/') . '/' . $name;
+            }
         }
     }
     if (defined('PHP_BINARY') && PHP_BINARY !== '') {
