@@ -37,6 +37,10 @@ require __DIR__ . '/../src/companies.php';
 require __DIR__ . '/../src/services.php';
 require __DIR__ . '/../src/amenities.php';
 require __DIR__ . '/../src/settings.php';
+require __DIR__ . '/../src/dump.php';
+require __DIR__ . '/../src/zip.php';
+require __DIR__ . '/../src/git.php';
+require __DIR__ . '/../src/backup.php';
 
 // Сессия: своё имя, httpOnly, SameSite. Куку с именем "session" не используем —
 // это имя занято платформой на родительском домене.
@@ -138,6 +142,7 @@ require __DIR__ . '/../src/routes/structure.php';
 require __DIR__ . '/../src/routes/companies.php';
 require __DIR__ . '/../src/routes/services.php';
 require __DIR__ . '/../src/routes/settings_scope.php';
+require __DIR__ . '/../src/routes/settings_dev.php';
 require __DIR__ . '/../src/routes/api.php';
 require __DIR__ . '/../src/routes/api_booking.php';
 require __DIR__ . '/../src/routes/public.php';
@@ -674,6 +679,21 @@ function dispatch(string $method, string $path): void
         require_perm('settings.manage');
         csrf_check();
         action_settings_b24_test();
+        return;
+    }
+    if ($path === '/settings/backup' && $method === 'POST') {
+        csrf_check();
+        action_settings_backup();
+        return;
+    }
+    if ($path === '/settings/git/check' && $method === 'POST') {
+        csrf_check();
+        action_settings_git_check();
+        return;
+    }
+    if ($path === '/settings/git/update' && $method === 'POST') {
+        csrf_check();
+        action_settings_git_update();
         return;
     }
 

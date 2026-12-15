@@ -99,6 +99,7 @@ function page_settings_scope(): void
         'effective'  => $effective,
         'scopeAll'   => setting_scopes(),
         'b24Queue'   => $b24Queue,
+        'dev'        => user_role() === 'DEV' ? settings_dev_state() : null,
         'active'     => 'settings',
     ], 'layout');
 }

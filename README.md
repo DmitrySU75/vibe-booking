@@ -170,8 +170,7 @@ STAMP=$(date +%F-%H%M)
 cd "$APP"
 
 mkdir -p "$HOME/backup"
-php bin/export.php "$HOME/backup/db-$STAMP.sql"        # дамп базы
-tar czf "$HOME/backup/storage-$STAMP.tgz" -C "$APP" storage
+php bin/backup.php --quiet                             # полный zip-бэкап (база + storage + конфиг)
 
 git fetch --prune origin
 git reset --hard "origin/${1:-main}"                    # код строго из репозитория
@@ -194,6 +193,47 @@ deploy key репозитория (только чтение) или ключ п
 (`opcache.validate_timestamps=Off`), после обновления нужен
 `systemctl reload php8.3-fpm`. При значении `On` (по умолчанию) перезагрузка
 не требуется.
+
+Обновление из интерфейса доступно роли «Разработчик»: «Настройки» → блок
+«Обновление из git». Там же кнопка «Создать бэкап». Без архива за последние
+30 часов обновление не запускается — ни из интерфейса, ни консольным скриптом
+это правило не обходится.
+
+## Бэкапы и восстановление
+
+Бэкап — один zip-архив в `storage/backups/`: дамп базы (`db/dump.sql`),
+файл SQLite при файловой базе, каталог `storage/` и `config.local.php`,
+плюс `manifest.json` с датой, драйвером и коммитом. Архивы старше
+`backup_keep_days` (по умолчанию 14 дней) удаляются автоматически.
+
+Ежедневный полный бэкап в cron (03:15, ночь по времени сервера):
+
+```cron
+15 3 * * * cd /home/avsdevelopment2/libre.na4u.ru/www && /usr/bin/php bin/backup.php --quiet >> storage/backup.log 2>&1
+```
+
+Проверка, что бэкапы действительно появляются:
+
+```sh
+ls -lh ~/libre.na4u.ru/www/storage/backups | tail -5
+tail -20 ~/libre.na4u.ru/www/storage/backup.log
+```
+
+Восстановление всей системы из архива (только консоль, флаг `--yes`
+обязателен — данные перезаписываются):
+
+```sh
+cd ~/libre.na4u.ru/www
+php bin/restore.php storage/backups/booking-20261215-031500.zip --yes
+php bin/restore.php <архив> --yes --db-only      # только база
+php bin/restore.php <архив> --yes --files-only   # только storage и конфиг
+```
+
+Перед восстановлением текущий `storage/` переименовывается в
+`storage.before-<дата>`, а `config.local.php` копируется в
+`config.local.php.bak-<дата>` — если что-то пошло не так, файлы можно вернуть
+руками. После загрузки данных скрипт прогоняет `bin/migrate.php` и печатает
+количество записей по основным таблицам.
 
 ## Мониторинг
 

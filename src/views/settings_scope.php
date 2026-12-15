@@ -299,3 +299,7 @@
         <?php endif; ?>
     </section>
 <?php endif; ?>
+
+<?php if (!empty($dev)): ?>
+    <?php include __DIR__ . '/_dev_git.php'; ?>
+<?php endif; ?>

@@ -848,6 +848,7 @@ function page_settings(): void
         'notifyTemplates' => notify_templates(),
         'oneC' => one_c_config(),
         'oneCLog' => db()->query('SELECT * FROM one_c_outbox ORDER BY id DESC LIMIT 20')->fetchAll(),
+        'dev' => user_role() === 'DEV' ? settings_dev_state() : null,
     ]);
 }
 

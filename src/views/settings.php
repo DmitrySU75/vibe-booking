@@ -173,6 +173,10 @@ GET  <?= e(base_url()) ?>/booking/get_free_tables?time_from=16.12.2026&time_to=1
     <?php endif; ?>
 </section>
 
+<?php if (!empty($dev)): ?>
+    <?php include __DIR__ . '/_dev_git.php'; ?>
+<?php endif; ?>
+
 <section class="card">
     <h2>Почта и уведомления гостям</h2>
     <p class="muted small">Письма уходят через ваш почтовый сервер напрямую. Яндекс: smtp.yandex.ru, порт 465, SSL (пароль — «пароль приложения» из настроек аккаунта). Mail.ru: smtp.mail.ru, порт 465, SSL.</p>
