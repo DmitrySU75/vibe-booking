@@ -220,7 +220,7 @@ function rooms_all(bool $onlyActive = false, ?int $locationId = null, ?int $dire
         $where[] = 'd.location_id = ?';
         $args[] = $locationId;
     }
-    $sql = 'SELECT r.*, t.name AS type_name, t.capacity_adults, t.capacity_children, t.base_price,
+    $sql = 'SELECT r.*, t.name AS type_name, t.capacity_adults, t.capacity_extra, t.capacity_children, t.base_price,
                    d.name AS direction_name, d.kind AS direction_kind, l.id AS location_id, l.name AS location_name
             FROM rooms r
             JOIN room_types t ON t.id = r.room_type_id
@@ -867,7 +867,7 @@ function min_to_time(int $minutes): string
 function room_get(int $roomId): ?array
 {
     $stmt = db()->prepare('SELECT r.*, t.name AS type_name, t.capacity_adults,
-            t.capacity_children, t.base_price, t.active AS type_active
+            t.capacity_extra, t.capacity_children, t.base_price, t.active AS type_active
         FROM rooms r JOIN room_types t ON t.id = r.room_type_id WHERE r.id = ?');
     $stmt->execute([$roomId]);
     $row = $stmt->fetch();
@@ -1262,7 +1262,7 @@ function booking_create(array $data, bool $managed = false): array
     }
     try {
         $lock = db_is_mysql() ? ' FOR UPDATE' : '';
-        $stmt = $pdo->prepare('SELECT r.id, r.room_type_id, t.object_id, t.capacity_adults, t.capacity_children
+        $stmt = $pdo->prepare('SELECT r.id, r.room_type_id, t.object_id, t.capacity_adults, t.capacity_extra, t.capacity_children
             FROM rooms r JOIN room_types t ON t.id = r.room_type_id
             WHERE r.id = ? AND r.status = ' . "'ACTIVE'" . $lock);
         $stmt->execute([$roomId]);
@@ -1736,6 +1736,59 @@ function guests_search(string $q = '', int $limit = 100, ?int $locationId = null
  * @param int[] $guestIds
  * @return array<int, array{stays: int, paid: float}>
  */
+/**
+ * Места категории: основные и дополнительные — это разные вещи.
+ * capacity_adults — основные места, capacity_extra — дополнительные, capacity_children — детские.
+ *
+ * @return array{main:int, extra:int, children:int, guests:int}
+ */
+function room_type_places(array $type): array
+{
+    $main = max(1, (int)($type['capacity_adults'] ?? 1));
+    $extra = max(0, (int)($type['capacity_extra'] ?? 0));
+    $children = max(0, (int)($type['capacity_children'] ?? 0));
+    return [
+        'main'     => $main,
+        'extra'    => $extra,
+        'children' => $children,
+        'guests'   => $main + $extra,
+    ];
+}
+
+/** Подпись вместимости: «6+1» — шесть основных и одно дополнительное. */
+function capacity_label(array $type): string
+{
+    $p = room_type_places($type);
+    return (string)$p['main'] . ($p['extra'] > 0 ? '+' . $p['extra'] : '');
+}
+
+/**
+ * Основные места из названия категории: «6-и местный глэмп дом» → 6,
+ * «4-местный номер» → 4. Нет числа в названии — 0.
+ */
+function capacity_main_from_name(string $name): int
+{
+    if (preg_match('/(\d+)\s*[-–]?\s*(?:[их]\s+)?местн/u', $name, $m)) {
+        return max(1, (int)$m[1]);
+    }
+    return 0;
+}
+
+/**
+ * План разделения слипшихся мест: основные из названия, остаток — дополнительные.
+ * null — делить нечего (числа в названии нет или мест уже поровну).
+ *
+ * @return array{main:int, extra:int}|null
+ */
+function capacity_split_plan(string $name, int $adults, int $extra): ?array
+{
+    $main = capacity_main_from_name($name);
+    if ($main < 1 || $adults <= $main) {
+        return null;
+    }
+    return ['main' => $main, 'extra' => max(0, $extra) + ($adults - $main)];
+}
+
 function guest_booking_stats(array $guestIds): array
 {
     $ids = [];
@@ -2166,7 +2219,8 @@ function channel_available_room_types(string $from, string $to, int $guests = 1)
 {
     $out = [];
     foreach (room_types_all(true) as $type) {
-        if ((int)$type['capacity_adults'] < $guests) {
+        $places = room_type_places($type);
+        if ($places['guests'] < $guests) {
             continue;
         }
         $free = free_rooms_for_type((int)$type['id'], $from, $to);
@@ -2179,7 +2233,10 @@ function channel_available_room_types(string $from, string $to, int $guests = 1)
             'name'         => (string)$type['name'],
             'free_rooms'   => count($free),
             'price_total'  => stay_total((int)$type['id'], $from, $to),
-            'capacity'     => (int)$type['capacity_adults'],
+            'capacity'     => $places['guests'],
+            'capacity_main'    => $places['main'],
+            'capacity_extra'   => $places['extra'],
+            'capacity_label'   => capacity_label($type),
         ];
     }
     return $out;

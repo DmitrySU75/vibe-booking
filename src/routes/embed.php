@@ -274,7 +274,7 @@ function page_embed_book(): void
             . embed_theme_fields($locationId)
             . '<h3>' . e((string)$type['name']) . '</h3>'
             . amenities_badges_html(amenities_for_type($typeId))
-            . '<p class="muted">Свободно: ' . (int)$type['free_rooms'] . ' · до ' . (int)$type['capacity'] . ' гостей</p>'
+            . '<p class="muted">Свободно: ' . (int)$type['free_rooms'] . ' · мест: ' . e((string)($type['capacity_label'] ?? (int)$type['capacity'])) . '</p>'
             . '<p><span class="price">' . e(money((float)$type['price_total'])) . '</span>'
             . ' <span class="muted">за ' . $nights . ' ноч.</span></p>'
             . '<label>Имя<input name="name" required maxlength="120" autocomplete="name"></label>'
@@ -301,11 +301,12 @@ function embed_room_page(int $roomId): void
 
     $dateIn = valid_date(q('in')) ?? date('Y-m-d');
     $dateOut = valid_date(q('out')) ?? date('Y-m-d', strtotime($dateIn . ' +2 days'));
-    $guests = max(1, min((int)$room['capacity_adults'], q_int('guests', 2)));
+    $places = room_type_places($room);
+    $guests = max(1, min($places['guests'], q_int('guests', 2)));
     $rv = embed_visit();
     $isHourly = (int)$room['hourly_enabled'] === 1;
     $type = room_type_get((int)$room['room_type_id']) ?? [];
-    $maxGuests = max(1, (int)($room['capacity_adults'] ?? 2));
+    $maxGuests = $places['guests'];
     $objRow = !empty($type['object_id']) ? object_get((int)$type['object_id']) : null;
     $locationId = (int)($objRow['location_id'] ?? 0);
     $theme = embed_theme($locationId);

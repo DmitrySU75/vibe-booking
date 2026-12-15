@@ -22,6 +22,7 @@ return [
         code VARCHAR(32) NOT NULL DEFAULT '',
         capacity_adults TINYINT UNSIGNED NOT NULL DEFAULT 2,
         capacity_children TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        capacity_extra TINYINT UNSIGNED NOT NULL DEFAULT 0,
         base_price DECIMAL(12,2) NOT NULL DEFAULT 0,
         weekend_price DECIMAL(12,2) NOT NULL DEFAULT 0,
         min_stay TINYINT UNSIGNED NOT NULL DEFAULT 1,

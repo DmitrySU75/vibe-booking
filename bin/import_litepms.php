@@ -268,13 +268,15 @@ try {
             }
         }
         $descr = mb_substr($descr, 0, 2000);
-        // Основные места из названия («4-местный номер»), плюс дополнительные места
-        // из карточек номеров: столько гостей отель реально принимает.
-        $capAdults = max(
-            preg_match('/(\d+)-местн/u', $name, $m) ? (int)$m[1] : 0,
-            $catStats[$ext]['guests'] ? max($catStats[$ext]['guests']) : 0,
-            1
-        );
+        // Основные места — из названия («6-и местный глэмп дом»), дополнительные —
+        // остаток гостей из карточек номеров. Складывать их нельзя: «6+1» — это
+        // шесть основных мест и одно дополнительное.
+        $maxGuests = $catStats[$ext]['guests'] ? max($catStats[$ext]['guests']) : 0;
+        $capAdults = capacity_main_from_name($name);
+        if ($capAdults < 1) {
+            $capAdults = max(1, $maxGuests);
+        }
+        $capExtra = max(0, $maxGuests - $capAdults);
         $capChildren = max(0, most_common($catStats[$ext]['children'] ?? []));
 
         $priceList = $catStats[$ext]['prices'] ?? [];
@@ -314,15 +316,15 @@ try {
         if ($localId > 0) {
             $catPlan['upd']++;
             if ($apply) {
-                $pdo->prepare('UPDATE room_types SET name = ?, code = ?, capacity_adults = ?, capacity_children = ?, base_price = ?, description = ? WHERE id = ?')
-                    ->execute([$name, $ext, $capAdults, $capChildren, $basePrice, $descr !== '' ? $descr : null, $localId]);
+                $pdo->prepare('UPDATE room_types SET name = ?, code = ?, capacity_adults = ?, capacity_children = ?, capacity_extra = ?, base_price = ?, description = ? WHERE id = ?')
+                    ->execute([$name, $ext, $capAdults, $capChildren, $capExtra, $basePrice, $descr !== '' ? $descr : null, $localId]);
             }
         } else {
             $catPlan['new']++;
             if ($apply && $profileId > 0) {
-                $pdo->prepare('INSERT INTO room_types (object_id, name, code, capacity_adults, capacity_children, base_price, description, active)
-                    VALUES (?,?,?,?,?,?,?,1)')
-                    ->execute([$profileId, $name, $ext, $capAdults, $capChildren, $basePrice, $descr !== '' ? $descr : null]);
+                $pdo->prepare('INSERT INTO room_types (object_id, name, code, capacity_adults, capacity_children, capacity_extra, base_price, description, active)
+                    VALUES (?,?,?,?,?,?,?,?,1)')
+                    ->execute([$profileId, $name, $ext, $capAdults, $capChildren, $capExtra, $basePrice, $descr !== '' ? $descr : null]);
                 $localId = (int)$pdo->lastInsertId();
                 import_map_save('litepms', 'category', $ext, $localId);
             }

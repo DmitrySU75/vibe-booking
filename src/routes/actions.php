@@ -443,6 +443,7 @@ function action_room_type_save(): void
         mb_substr(post('code'), 0, 32),
         max(1, min(20, post_int('capacity_adults', 2))),
         max(0, min(10, post_int('capacity_children', 0))),
+        max(0, min(10, post_int('capacity_extra', 0))),
         max(0, post_float('base_price')),
         max(0, post_float('weekend_price')),
         max(1, min(30, post_int('min_stay', 1))),
@@ -457,15 +458,15 @@ function action_room_type_save(): void
 
     if ($id > 0) {
         $params[] = $id;
-        db()->prepare('UPDATE room_types SET object_id=?, name=?, code=?, capacity_adults=?, capacity_children=?,
+        db()->prepare('UPDATE room_types SET object_id=?, name=?, code=?, capacity_adults=?, capacity_children=?, capacity_extra=?,
             base_price=?, weekend_price=?, min_stay=?, prepay_required=?, prepay_type=?, prepay_value=?,
             amenities=?, description=?, sort=?, active=? WHERE id=?')
             ->execute($params);
     } else {
-        db()->prepare('INSERT INTO room_types (object_id, name, code, capacity_adults, capacity_children,
+        db()->prepare('INSERT INTO room_types (object_id, name, code, capacity_adults, capacity_children, capacity_extra,
             base_price, weekend_price, min_stay, prepay_required, prepay_type, prepay_value,
             amenities, description, sort, active)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute($params);
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')->execute($params);
         $id = (int)db()->lastInsertId();
     }
     // Набор доступных услуг и удобств категории.

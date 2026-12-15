@@ -376,6 +376,7 @@ function db_upgrade(PDO $pdo): void
             'prepay_type'     => "VARCHAR(8) NOT NULL DEFAULT 'PERCENT'",
             'prepay_value'    => "DECIMAL(12,2) NOT NULL DEFAULT 30",
             'weekend_price'   => "DECIMAL(12,2) NOT NULL DEFAULT 0",
+            'capacity_extra'  => "TINYINT UNSIGNED NOT NULL DEFAULT 0",
         ],
         'bookings' => [
             'kind'            => "VARCHAR(8) NOT NULL DEFAULT 'NIGHT'",
@@ -460,6 +461,7 @@ function db_upgrade(PDO $pdo): void
             'prepay_type'     => "TEXT NOT NULL DEFAULT 'PERCENT'",
             'prepay_value'    => 'NUMERIC NOT NULL DEFAULT 30',
             'weekend_price'   => 'NUMERIC NOT NULL DEFAULT 0',
+            'capacity_extra'  => 'INTEGER NOT NULL DEFAULT 0',
         ],
         'bookings' => [
             'kind'            => "TEXT NOT NULL DEFAULT 'NIGHT'",

@@ -33,7 +33,7 @@
                     <h3><?= e($t['name']) ?></h3>
                     <?= amenities_badges_html($t['amenity_list'] ?? []) ?>
                     <p><?= e(mb_substr($t['description'], 0, 140)) ?></p>
-                    <p class="muted small">Свободно номеров: <?= (int)$t['free_rooms'] ?> · до <?= (int)$t['capacity'] ?> гостей</p>
+                    <p class="muted small">Свободно номеров: <?= (int)$t['free_rooms'] ?> · мест: <?= e((string)($t['capacity_label'] ?? (int)$t['capacity'])) ?></p>
                     <div class="room-card-foot">
                         <div>
                             <b><?= e(money((float)$t['price_total'])) ?></b>

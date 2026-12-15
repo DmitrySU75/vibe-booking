@@ -48,7 +48,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
 <section class="card">
     <h2>Категории и цены</h2>
     <table class="tbl">
-        <thead><tr><th>Категория</th><th>Код</th><th>Вместимость</th><th>База, ₽/ночь</th><th>Выходные</th><th>Номеров</th><th></th></tr></thead>
+        <thead><tr><th>Категория</th><th>Код</th><th>Места (осн.+доп.)</th><th>Детских</th><th>База, ₽/ночь</th><th>Выходные</th><th>Номеров</th><th></th></tr></thead>
         <tbody>
         <?php foreach ($types as $t): ?>
             <tr>
@@ -57,7 +57,8 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                     <?= amenities_badges_html($amenityBadges[(int)$t['id']] ?? []) ?>
                 </td>
                 <td class="mono"><?= e($t['code']) ?></td>
-                <td><?= (int)$t['capacity_adults'] ?>+<?= (int)$t['capacity_children'] ?></td>
+                <td><b><?= e(capacity_label($t)) ?></b></td>
+                <td><?= (int)$t['capacity_children'] ?></td>
                 <td><?= e(money((float)$t['base_price'])) ?></td>
                 <td><?= e(money((float)($t['weekend_price'] ?? 0))) ?></td>
                 <td><?= (int)($counts[(int)$t['id']] ?? 0) ?></td>
@@ -99,8 +100,9 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                                 </select>
                             </label>
                             <label>Размер предоплаты<input name="prepay_value" value="<?= e((string)(float)$t['prepay_value']) ?>"></label>
-                            <label>Взрослых<input name="capacity_adults" value="<?= (int)$t['capacity_adults'] ?>"></label>
-                            <label>Детей<input name="capacity_children" value="<?= (int)$t['capacity_children'] ?>"></label>
+                            <label>Основных мест<input name="capacity_adults" value="<?= (int)$t['capacity_adults'] ?>"></label>
+                            <label>Дополнительных мест<input name="capacity_extra" value="<?= (int)($t['capacity_extra'] ?? 0) ?>"></label>
+                            <label>Детских мест<input name="capacity_children" value="<?= (int)$t['capacity_children'] ?>"></label>
                             <?php $amenityPicker((array)($typeAmenities[(int)$t['id']] ?? []), (int)($typeLoc[(int)$t['object_id']] ?? 0)); ?>
                             <label>Описание<textarea name="description" rows="2"><?= e((string)$t['description']) ?></textarea></label>
                             <input type="hidden" name="sort" value="<?= (int)$t['sort'] ?>">
@@ -137,8 +139,9 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                     <label>База, ₽/ночь<input name="base_price" value="0"></label>
                     <label>Выходные, ₽<input name="weekend_price" value="0"></label>
                     <label>Мин. ночей<input name="min_stay" value="1"></label>
-                    <label>Взрослых<input name="capacity_adults" value="2"></label>
-                    <label>Детей<input name="capacity_children" value="0"></label>
+                    <label>Основных мест<input name="capacity_adults" value="2"></label>
+                    <label>Дополнительных мест<input name="capacity_extra" value="0"></label>
+                    <label>Детских мест<input name="capacity_children" value="0"></label>
                     <label>Порядок<input name="sort" value="100"></label>
                     <label>Обязательна предоплата
                         <select name="prepay_required">
