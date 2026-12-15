@@ -116,23 +116,23 @@ function git_subject(): string
 }
 
 /**
- * Незакоммиченные изменения, которые снесёт reset --hard.
- * Удаления установщика — ожидаемое состояние сервера, их не считаем.
+ * Изменения, которые снесёт reset --hard.
+ *
+ * Неотслеживаемые файлы (?? — .htaccess и защитные index.php хостинга) сюда не входят:
+ * reset --hard их не трогает, а запрет из-за них мешал обновлению.
+ * Удаления установщика — ожидаемое состояние сервера, их тоже не считаем.
  */
-function git_dirty_files(): array
+function git_status_blocking(string $porcelain): array
 {
-    if (!git_available()) {
-        return [];
-    }
-    $res = git_run(['status', '--porcelain'], 20);
-    if (!$res['ok']) {
-        return [];
-    }
     $ignore = ['install.php', 'public/install.php'];
     $dirty = [];
-    foreach (explode("\n", (string)$res['out']) as $line) {
+    foreach (explode("\n", $porcelain) as $line) {
         $line = rtrim($line);
         if ($line === '') {
+            continue;
+        }
+        // ?? — файл не в репозитории: reset --hard его не перезапишет и не удалит.
+        if (str_starts_with($line, '??')) {
             continue;
         }
         $path = trim(substr($line, 3));
@@ -142,6 +142,18 @@ function git_dirty_files(): array
         $dirty[] = $line;
     }
     return $dirty;
+}
+
+function git_dirty_files(): array
+{
+    if (!git_available()) {
+        return [];
+    }
+    $res = git_run(['status', '--porcelain'], 20);
+    if (!$res['ok']) {
+        return [];
+    }
+    return git_status_blocking((string)$res['out']);
 }
 
 /** Забрать изменения с сервера репозитория. */
