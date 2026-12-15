@@ -203,17 +203,49 @@ try {
     // Вместимость и цена категории — по её номерам.
     $catStats = [];
     $roomsByCat = [];
+    $serviceNames = [];
+    try {
+        foreach (litepms_call('getServices')['data'] ?? [] as $service) {
+            $serviceNames[(string)$service['id']] = trim((string)($service['title'] ?? ''));
+        }
+    } catch (Throwable $e) {
+        say('  доп. услуги недоступны: ' . $e->getMessage());
+    }
     foreach ($rooms as $r) {
         $c = (string)($r['cat_id'] ?? '');
         if ($c === '' || !isset($catGroup[$c])) {
             continue;
         }
         $roomsByCat[$c][] = $r;
-        $catStats[$c]['persons'][] = (int)($r['person'] ?? 0);
+        // Основные + дополнительные места = сколько гостей реально можно поселить.
+        $catStats[$c]['guests'][] = (int)($r['person'] ?? 0) + (int)($r['person_add'] ?? 0);
         $catStats[$c]['children'][] = (int)($r['children'] ?? 0);
+        $addPrice = (float)($r['person_add_price'] ?? 0);
+        if ($addPrice > 0) {
+            $catStats[$c]['add_price'][] = $addPrice;
+        }
+        $area = (float)($r['area'] ?? 0);
+        if ($area > 0) {
+            $catStats[$c]['area'][] = $area;
+        }
+        if ((int)($r['price_per_person'] ?? 0) === 1) {
+            $catStats[$c]['per_person'] = true;
+        }
         $price = (float)($r['price'] ?? 0);
-        if ($price > 0 && ($catStats[$c]['price'] ?? 0) === 0.0) {
-            $catStats[$c]['price'] = $price;
+        if ($price > 0) {
+            $catStats[$c]['prices'][] = $price;
+        }
+        // Удобства и услуги номера приходят сериализованным списком id.
+        foreach (['services', 'comfort'] as $field) {
+            $raw = (string)($r[$field] ?? '');
+            if ($raw !== '' && preg_match_all('/s:\d+:"(\d+)"/', $raw, $m)) {
+                foreach ($m[1] as $serviceId) {
+                    $title = $serviceNames[$serviceId] ?? '';
+                    if ($title !== '') {
+                        $catStats[$c]['services'][$title] = true;
+                    }
+                }
+            }
         }
     }
 
@@ -236,20 +268,40 @@ try {
             }
         }
         $descr = mb_substr($descr, 0, 2000);
-        // Вместимость берём из названия категории («4-местный номер»), оно точнее
-        // поля person: там встречаются доп. места. Иначе — по большинству номеров.
-        $capAdults = preg_match('/(\d+)-местн/u', $name, $m)
-            ? max(1, (int)$m[1])
-            : max(1, most_common($catStats[$ext]['persons'] ?? []));
+        // Основные места из названия («4-местный номер»), плюс дополнительные места
+        // из карточек номеров: столько гостей отель реально принимает.
+        $capAdults = max(
+            preg_match('/(\d+)-местн/u', $name, $m) ? (int)$m[1] : 0,
+            $catStats[$ext]['guests'] ? max($catStats[$ext]['guests']) : 0,
+            1
+        );
         $capChildren = max(0, most_common($catStats[$ext]['children'] ?? []));
-        $basePrice = (float)($catStats[$ext]['price'] ?? 0);
 
+        $priceList = $catStats[$ext]['prices'] ?? [];
+        $basePrice = $priceList ? most_common($priceList) : 0;
+
+        // Что в Lite PMS задано отдельными свойствами, у нас живёт в описании:
+        // площадь, цена доп. места, доп. услуги номера.
+        $notes = [];
+        if (!empty($catStats[$ext]['area'])) {
+            $notes[] = 'Площадь: ' . rtrim(rtrim(number_format(max($catStats[$ext]['area']), 1, '.', ''), '0'), '.') . ' м²';
+        }
+        if (!empty($catStats[$ext]['add_price'])) {
+            $notes[] = 'Доп. место: ' . number_format(most_common($catStats[$ext]['add_price']), 0, '.', ' ') . ' ₽/сутки';
+        }
+        if (!empty($catStats[$ext]['per_person'])) {
+            $notes[] = 'Цена указана за человека';
+        }
+        if (!empty($catStats[$ext]['services'])) {
+            $notes[] = 'Услуги номера: ' . implode(', ', array_keys($catStats[$ext]['services']));
+        }
+        $descr = trim($descr . ($notes ? "\n" . implode('. ', $notes) . '.' : ''));
         $localId = import_map_id('litepms', 'category', $ext);
         if ($localId > 0) {
             $catPlan['upd']++;
             if ($apply) {
-                $pdo->prepare('UPDATE room_types SET name = ?, code = ?, capacity_adults = ?, capacity_children = ?, description = ? WHERE id = ?')
-                    ->execute([$name, $ext, $capAdults, $capChildren, $descr !== '' ? $descr : null, $localId]);
+                $pdo->prepare('UPDATE room_types SET name = ?, code = ?, capacity_adults = ?, capacity_children = ?, base_price = ?, description = ? WHERE id = ?')
+                    ->execute([$name, $ext, $capAdults, $capChildren, $basePrice, $descr !== '' ? $descr : null, $localId]);
             }
         } else {
             $catPlan['new']++;
@@ -289,7 +341,12 @@ try {
                 $name = 'Номер ' . $rid;
             }
             $status = (string)($r['active'] ?? '1') === '1' ? 'ACTIVE' : 'ARCHIVE';
-            $floor = (string)($r['floor_id'] ?? '0');
+            // В Lite PMS этаж — ссылка на справочник, его названия API не отдаёт.
+            // Этаж берём из имени номера, если он там указан: «315 (1 этаж)».
+            $floor = '';
+            if (preg_match('/\((\d+)\s*этаж/u', $name, $fm)) {
+                $floor = $fm[1];
+            }
             $sort = (int)($r['sort'] ?? 100);
             $hourly = (string)($r['hourly'] ?? '0') === '1';
             $hourlyPrice = (float)($r['price'] ?? 0);
