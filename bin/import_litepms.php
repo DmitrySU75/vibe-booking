@@ -297,6 +297,20 @@ try {
         }
         $descr = trim($descr . ($notes ? "\n" . implode('. ', $notes) . '.' : ''));
         $localId = import_map_id('litepms', 'category', $ext);
+        if ($localId <= 0 && $profileId > 0) {
+            // Совпадение по названию внутри объекта: не плодим дубль, если такая
+            // категория уже заведена руками.
+            $find = $pdo->prepare('SELECT id FROM room_types WHERE object_id = ? AND name = ? ORDER BY id LIMIT 1');
+            $find->execute([$profileId, $name]);
+            $found = (int)($find->fetchColumn() ?: 0);
+            if ($found > 0) {
+                $localId = $found;
+                if ($apply) {
+                    import_map_save('litepms', 'category', $ext, $localId);
+                }
+                say('  категория «' . $name . '» уже есть в объекте — привязана #' . $localId);
+            }
+        }
         if ($localId > 0) {
             $catPlan['upd']++;
             if ($apply) {
@@ -356,6 +370,17 @@ try {
             $perDir[$group] = ($perDir[$group] ?? 0) + 1;
 
             $localId = import_map_id('litepms', 'room', $rid);
+            if ($localId <= 0) {
+                $findRoom = $pdo->prepare('SELECT id FROM rooms WHERE room_type_id = ? AND name = ? ORDER BY id LIMIT 1');
+                $findRoom->execute([$typeId, $name]);
+                $foundRoom = (int)($findRoom->fetchColumn() ?: 0);
+                if ($foundRoom > 0) {
+                    $localId = $foundRoom;
+                    if ($apply) {
+                        import_map_save('litepms', 'room', $rid, $localId);
+                    }
+                }
+            }
             if ($localId > 0) {
                 $roomPlan['upd']++;
                 if ($apply) {
