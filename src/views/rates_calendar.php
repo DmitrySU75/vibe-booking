@@ -1,5 +1,6 @@
 <?php
 $active = 'rates';
+$activeTab = 'calendar';
 $viewLabels = ['week' => '7 дней', 'month' => 'Месяц', 'quarter' => '3 месяца'];
 $link = static function (array $over) use ($typeId, $window): string {
     return '/rates/calendar?' . http_build_query(array_merge([
@@ -37,6 +38,8 @@ $isQuarter = $window['view'] === 'quarter';
     </form>
 </header>
 
+<?php include __DIR__ . '/_rates_tabs.php'; ?>
+
 <?php if (!$types): ?>
     <section class="card"><p class="empty">Категорий номеров пока нет — создайте их в разделе «Номерной фонд».</p></section>
 <?php else: ?>
@@ -62,7 +65,16 @@ $isQuarter = $window['view'] === 'quarter';
             <?php if ($isQuarter): ?>
                 <h3 class="rpc-month"><?= e($monthLabels[$monthKey] ?? $monthKey) ?></h3>
             <?php endif; ?>
+            <div class="rpc-weekdays" aria-hidden="true">
+                <?php foreach (['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'] as $wd): ?>
+                    <span><?= e($wd) ?></span>
+                <?php endforeach; ?>
+            </div>
             <div class="room-price-cal">
+                <?php $lead = max(0, (int)($monthDays[0]['dow'] ?? 1) - 1); ?>
+                <?php for ($i = 0; $i < $lead; $i++): ?>
+                    <div class="rpc-blank" aria-hidden="true"></div>
+                <?php endfor; ?>
                 <?php foreach ($monthDays as $d): ?>
                     <label class="rpc-cell <?= in_array($d['dow'], [5, 6], true) ? 'is-weekend' : '' ?> <?= $d['rate'] ? 'is-custom' : '' ?>">
                         <input type="checkbox" name="days[]" value="<?= e($d['date']) ?>">

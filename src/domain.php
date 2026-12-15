@@ -1728,6 +1728,45 @@ function guests_search(string $q = '', int $limit = 100, ?int $locationId = null
     return $stmt->fetchAll();
 }
 
+/**
+ * Успешные брони гостей: сколько раз бронировал и сколько оплачено.
+ *
+ * Успешная — любая бронь, кроме отменённой и неявки. Оплата — платежи со статусом PAID.
+ *
+ * @param int[] $guestIds
+ * @return array<int, array{stays: int, paid: float}>
+ */
+function guest_booking_stats(array $guestIds): array
+{
+    $ids = [];
+    foreach ($guestIds as $id) {
+        $id = (int)$id;
+        if ($id > 0) {
+            $ids[$id] = $id;
+        }
+    }
+    if ($ids === []) {
+        return [];
+    }
+    $in = implode(',', array_values($ids));
+    $sql = "SELECT b.guest_id,
+                   COUNT(*) AS stays,
+                   COALESCE(SUM(COALESCE((SELECT SUM(p.amount) FROM payments p
+                        WHERE p.booking_id = b.id AND p.status = 'PAID'), 0)), 0) AS paid
+            FROM bookings b
+            WHERE b.guest_id IN ($in)
+              AND b.status NOT IN ('CANCELLED', 'NOSHOW')
+            GROUP BY b.guest_id";
+    $out = [];
+    foreach (db()->query($sql)->fetchAll() as $row) {
+        $out[(int)$row['guest_id']] = [
+            'stays' => (int)$row['stays'],
+            'paid' => (float)$row['paid'],
+        ];
+    }
+    return $out;
+}
+
 function guest_get(int $id): ?array
 {
     $stmt = db()->prepare('SELECT * FROM guests WHERE id = ?');

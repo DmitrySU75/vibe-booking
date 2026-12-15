@@ -168,7 +168,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
 </div>
 <?php endif; ?>
 
-<div class="cols">
+<div class="stack">
     <section class="card">
         <h2>Номера</h2>
         <table class="tbl">

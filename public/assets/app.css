@@ -669,3 +669,71 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; widt
 @media (max-width: 760px) {
     .room-price-cal { grid-template-columns: repeat(4, minmax(70px, 1fr)); }
 }
+
+/* Вкладки раздела цен: Тарифы · Календарь цен · Условия */
+.rate-tabs {
+    display: flex;
+    gap: 4px;
+    margin: 0 0 14px;
+    border-bottom: 1px solid var(--line, #dfe3ea);
+}
+.rate-tabs a {
+    padding: 8px 14px;
+    border: 1px solid transparent;
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    color: var(--muted, #667085);
+    text-decoration: none;
+    font-size: 14px;
+    margin-bottom: -1px;
+}
+.rate-tabs a:hover { color: var(--ink, #1b1917); background: #f6f8fb; }
+.rate-tabs a.on {
+    border-color: var(--line, #dfe3ea);
+    border-bottom: 1px solid #fff;
+    background: #fff;
+    color: var(--ink, #1b1917);
+    font-weight: 600;
+}
+
+/* Календарь цен: шапка дней недели и пустые клетки до начала месяца */
+.rpc-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(88px, 1fr));
+    gap: 6px;
+    margin: 0 0 4px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: #8a93a3;
+}
+.rpc-weekdays span { padding: 0 2px; }
+.rpc-weekdays span:nth-child(6),
+.rpc-weekdays span:nth-child(7) { color: #b26a1f; }
+.rpc-blank { border-radius: 8px; }
+@media (max-width: 760px) {
+    .rpc-weekdays { grid-template-columns: repeat(4, minmax(70px, 1fr)); }
+}
+
+/* Чекбокс вплотную к своей подписи на всех страницах */
+input[type="checkbox"],
+input[type="radio"] {
+    margin: 0;
+    flex: 0 0 auto;
+}
+label:has(> input[type="checkbox"]):not(.rpc-cell),
+label:has(> input[type="radio"]):not(.rpc-cell) {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-weight: 400;
+    line-height: 1.35;
+}
+label:has(> input[type="checkbox"]) > input,
+label:has(> input[type="radio"]) > input {
+    margin-top: 2px;
+}
+.checkbox-grid { gap: 8px 16px; align-items: start; }
+.checkbox-grid .check,
+.checkbox-grid label:has(> input[type="checkbox"]) { align-items: flex-start; }
+.checks { gap: 8px 18px; align-items: flex-start; }

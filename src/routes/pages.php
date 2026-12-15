@@ -380,6 +380,7 @@ function page_guests(): void
     $list = guests_search($search, 200, $locationSel);
     view('guests', [
         'list' => $list,
+        'stats' => guest_booking_stats(array_column($list, 'id')),
         'search' => $search,
         'locations' => locations_available(),
         'locationSel' => $locationSel,
@@ -662,9 +663,14 @@ function page_tariffs(): void
     }
     unset($t);
 
+    $typeNames = [];
+    foreach (room_types_all() as $rt) {
+        $typeNames[(int)$rt['id']] = (string)$rt['name'];
+    }
     view('tariffs', [
         'tariffs' => $tariffs,
         'types' => room_types_all(true),
+        'typeNames' => $typeNames,
         'locations' => locations_available(),
         'locationSel' => $locationSel,
     ]);

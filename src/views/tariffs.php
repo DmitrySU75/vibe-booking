@@ -1,4 +1,4 @@
-<?php $active = 'rates'; ?>
+<?php $active = 'rates'; $activeTab = 'conditions'; ?>
 <header class="topbar">
     <div>
         <h1>Тарифы</h1>
@@ -16,6 +16,8 @@
         <noscript><button class="btn btn-sm" type="submit">Показать</button></noscript>
     </form>
 </header>
+
+<?php include __DIR__ . '/_rates_tabs.php'; ?>
 
 <section class="card">
     <details>
@@ -217,17 +219,23 @@
     <?php endif; ?>
 
     <h3>Сезонные цены тарифа</h3>
+    <p class="muted small">Цена за ночь для указанной категории на эти даты. Перекрывает базовую цену категории,
+        но уступает цене отдельного дня из «Календаря цен».</p>
     <?php if (!$t['periods']): ?>
         <p class="empty">Сезонных цен нет — стоимость берётся из базовой цены категории.</p>
     <?php else: ?>
         <table class="tbl">
-            <thead><tr><th>Название</th><th>Даты</th><th>Цена за ночь</th><th></th></tr></thead>
+            <thead><tr><th>Название</th><th>Категория</th><th>Даты</th><th>Цена за ночь</th><th>Мин. ночей</th><th></th></tr></thead>
             <tbody>
             <?php foreach ($t['periods'] as $p): ?>
                 <tr>
                     <td><?= e((string)$p['name']) ?></td>
+                    <td><?= (int)($p['room_type_id'] ?? 0) > 0
+                        ? e((string)(($typeNames ?? [])[(int)$p['room_type_id']] ?? 'категория ' . (int)$p['room_type_id']))
+                        : 'Все категории' ?></td>
                     <td><?= e(dd((string)$p['date_from'])) ?> — <?= e(dd((string)$p['date_to'])) ?></td>
                     <td><b><?= e(money((float)$p['price'])) ?></b></td>
+                    <td><?= (int)($p['min_stay'] ?? 1) ?></td>
                     <td>
                         <?php if (can('rates.edit')): ?>
                             <form method="post" action="/tariffs/period/delete" class="inline" data-confirm="Удалить период?">
