@@ -58,10 +58,69 @@ function git_run(array $args, int $timeout = 60): array
     return ['ok' => $code === 0, 'code' => $code, 'out' => trim($out)];
 }
 
+/**
+ * Путь к CLI-бинарнику PHP.
+ *
+ * Под php-fpm PHP_BINARY указывает на сам FPM, а не на консольный php,
+ * поэтому запуск «php-fpm bin/migrate.php» сразу падает. Берём именно CLI:
+ * сначала соседний с FPM «php» без fpm/cgi в имени, затем PATH.
+ */
+function php_cli_binary(): string
+{
+    static $found = null;
+    if ($found !== null) {
+        return $found;
+    }
+    $candidates = [];
+    if (PHP_SAPI === 'cli' && defined('PHP_BINARY') && PHP_BINARY !== '') {
+        $candidates[] = PHP_BINARY;
+    }
+    $dir = defined('PHP_BINDIR') ? PHP_BINDIR : '';
+    foreach ([$dir . '/php', '/usr/bin/php', '/usr/local/bin/php', '/opt/php/bin/php'] as $path) {
+        if ($path !== '/php' && $path !== '') {
+            $candidates[] = $path;
+        }
+    }
+    if (defined('PHP_BINARY') && PHP_BINARY !== '') {
+        // Последним — как есть: вдруг на хостинге это и есть php.
+        $candidates[] = PHP_BINARY;
+    }
+
+    foreach ($candidates as $path) {
+        $base = strtolower(basename($path));
+        if (str_contains($base, 'fpm') || str_contains($base, 'cgi')) {
+            continue;
+        }
+        if (!is_file($path) || !is_executable($path)) {
+            continue;
+        }
+        // Кавычки вокруг кода: в cmd одинарные кавычки не работают, в sh — двойные внутри аргумента.
+        $probeCode = PHP_OS_FAMILY === 'Windows' ? '-r "echo PHP_SAPI;"' : "-r 'echo PHP_SAPI;'";
+        $probe = @proc_open(
+            escapeshellarg($path) . ' ' . $probeCode,
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes
+        );
+        if (!is_resource($probe)) {
+            continue;
+        }
+        fclose($pipes[0]);
+        $sapi = trim((string)stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($probe);
+        if ($sapi === 'cli') {
+            return $found = $path;
+        }
+    }
+    // Пусть попробует PATH: на части хостингов php есть только там.
+    return $found = 'php';
+}
+
 /** Запустить php-скрипт проекта (миграции). */
 function php_cli_run(string $script, int $timeout = 120): array
 {
-    $binary = defined('PHP_BINARY') && PHP_BINARY !== '' ? PHP_BINARY : 'php';
+    $binary = php_cli_binary();
     if (!function_exists('proc_open')) {
         return ['ok' => false, 'out' => 'proc_open отключён на хостинге'];
     }
@@ -81,7 +140,7 @@ function php_cli_run(string $script, int $timeout = 120): array
     if (strlen($text) > 4000) {
         $text = substr($text, -4000);
     }
-    return ['ok' => $code === 0, 'code' => $code, 'out' => $text];
+    return ['ok' => $code === 0, 'code' => $code, 'out' => $text, 'binary' => $binary];
 }
 
 /** Каталог приложения — git-репозиторий и git доступен. */
@@ -237,9 +296,25 @@ function git_update(): array
     }
 
     $after = git_head();
+    $migrateError = '';
+    if (!$migrate['ok']) {
+        $migrateError = 'Код обновлён, но миграции завершились ошибкой';
+        if (($migrate['code'] ?? null) !== null) {
+            $migrateError .= ' (код ' . (int)$migrate['code'] . ')';
+        }
+        if (($migrate['binary'] ?? '') !== '') {
+            $migrateError .= ', php: ' . $migrate['binary'];
+        }
+        $tail = trim((string)($migrate['out'] ?? ''));
+        if ($tail !== '') {
+            $migrateError .= '. ' . mb_substr($tail, 0, 300);
+        } else {
+            $migrateError .= '. Проверьте журнал.';
+        }
+    }
     return [
         'ok' => $migrate['ok'],
-        'error' => $migrate['ok'] ? '' : 'Код обновлён, но миграции завершились ошибкой. Проверьте журнал.',
+        'error' => $migrateError,
         'before' => $before,
         'after' => $after,
         'log' => $log,
