@@ -22,6 +22,7 @@ function action_location_save(): void
     $data = [
         mb_substr($name, 0, 120),
         mb_substr(trim(post('code')), 0, 32),
+        mb_substr(location_domains_normalize(post('domains')), 0, 255),
         post_int('sort') ?: 100,
         post('active') === '0' ? 0 : 1,
     ];
@@ -38,10 +39,10 @@ function action_location_save(): void
         $before = $pdo->prepare('SELECT * FROM locations WHERE id = ?');
         $before->execute([$id]);
         $old = $before->fetch() ?: null;
-        $pdo->prepare('UPDATE locations SET name = ?, code = ?, sort = ?, active = ?, company_id = ? WHERE id = ?')
+        $pdo->prepare('UPDATE locations SET name = ?, code = ?, domains = ?, sort = ?, active = ?, company_id = ? WHERE id = ?')
             ->execute([...$data, $companyId, $id]);
         if ($old !== null) {
-            foreach (['name' => $data[0], 'code' => $data[1], 'sort' => $data[2], 'active' => $data[3], 'company_id' => $companyId] as $field => $value) {
+            foreach (['name' => $data[0], 'code' => $data[1], 'domains' => $data[2], 'sort' => $data[3], 'active' => $data[4], 'company_id' => $companyId] as $field => $value) {
                 if ((string)($old[$field] ?? '') !== (string)($value ?? '')) {
                     audit_write([
                         'scope' => 'location', 'action' => 'update', 'entity_id' => $id,
@@ -53,7 +54,7 @@ function action_location_save(): void
         app_log('location updated', ['id' => $id, 'name' => $data[0]]);
         flash('success', 'Локация сохранена.');
     } else {
-        $pdo->prepare('INSERT INTO locations (name, code, sort, active, company_id) VALUES (?,?,?,?,?)')
+        $pdo->prepare('INSERT INTO locations (name, code, domains, sort, active, company_id) VALUES (?,?,?,?,?,?)')
             ->execute([...$data, $companyId]);
         $id = (int)$pdo->lastInsertId();
         audit_write([
@@ -66,7 +67,7 @@ function action_location_save(): void
 
     // Локация = объект размещения: профиль (адрес, вместимость) поддерживаем
     // в соответствии автоматически. Физические поля присылает форма структуры.
-    $profileId = object_profile_ensure_for_location($id, $data[0], $data[3]);
+    $profileId = object_profile_ensure_for_location($id, $data[0], $data[4]);
     if (array_key_exists('obj_address', $_POST)) {
         object_profile_update($profileId, [
             'address'         => post('obj_address'),

@@ -239,6 +239,90 @@ function locations_all(bool $onlyActive = true): array
     return db()->query($sql)->fetchAll();
 }
 
+/**
+ * Список доменов локации — как его храним: через запятую, без схемы, пути и www.
+ * «https://www.Energy-Base.ru/book/» → «energy-base.ru».
+ */
+function location_domains_normalize(string $raw): string
+{
+    $out = [];
+    foreach (preg_split('/[\s,;]+/u', $raw) ?: [] as $part) {
+        $host = strtolower(trim($part));
+        $host = preg_replace('#^[a-z]+://#', '', $host) ?? $host;
+        $host = explode('/', $host)[0];
+        $host = explode(':', $host)[0];
+        $host = preg_replace('/^www\./', '', $host) ?? $host;
+        $host = trim($host, '.');
+        if ($host !== '' && preg_match('/^[a-z0-9.-]+\.[a-z]{2,}$/', $host)) {
+            $out[$host] = true;
+        }
+    }
+    return implode(', ', array_keys($out));
+}
+
+/** Локация сайта по домену запроса. */
+function location_by_host(string $host): ?array
+{
+    $host = strtolower(trim(explode(':', $host)[0]));
+    $host = preg_replace('/^www\./', '', $host) ?? $host;
+    if ($host === '') {
+        return null;
+    }
+    foreach (locations_all() as $loc) {
+        foreach (explode(',', (string)($loc['domains'] ?? '')) as $domain) {
+            if (trim($domain) !== '' && trim($domain) === $host) {
+                return $loc;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Локация публичной страницы: домен сайта, затем параметр ?loc=<код или id>.
+ * null — ограничения нет (локальная разработка, служебные адреса).
+ */
+function public_location(): ?array
+{
+    static $resolved = false;
+    static $location = null;
+    if ($resolved) {
+        return $location;
+    }
+    $resolved = true;
+    $location = location_by_host((string)($_SERVER['HTTP_HOST'] ?? ''));
+    if ($location === null) {
+        $code = trim((string)q('loc'));
+        if ($code !== '') {
+            foreach (locations_all() as $row) {
+                if ((string)$row['code'] === $code || (string)$row['id'] === $code) {
+                    $location = $row;
+                    break;
+                }
+            }
+        }
+    }
+    return $location;
+}
+
+function public_location_id(): int
+{
+    $location = public_location();
+    return $location !== null ? (int)$location['id'] : 0;
+}
+
+/** Принадлежит ли категория локации (по объекту размещения). */
+function type_in_location(int $roomTypeId, int $locationId): bool
+{
+    if ($locationId <= 0) {
+        return true;
+    }
+    $stmt = db()->prepare('SELECT o.location_id FROM room_types t
+        JOIN objects o ON o.id = t.object_id WHERE t.id = ?');
+    $stmt->execute([$roomTypeId]);
+    return (int)($stmt->fetchColumn() ?: 0) === $locationId;
+}
+
 function directions_all(?int $locationId = null, bool $onlyActive = true): array
 {
     $where = [];
@@ -2269,10 +2353,13 @@ function outbox_flush(int $limit = 20): array
     return ['sent' => $sent, 'failed' => $failed, 'total' => count($rows)];
 }
 
-function channel_available_room_types(string $from, string $to, int $guests = 1): array
+function channel_available_room_types(string $from, string $to, int $guests = 1, int $locationId = 0): array
 {
     $out = [];
     foreach (room_types_all(true) as $type) {
+        if ($locationId > 0 && !type_in_location((int)$type['id'], $locationId)) {
+            continue;
+        }
         $places = room_type_places($type);
         if ($places['guests'] < $guests) {
             continue;

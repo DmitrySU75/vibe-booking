@@ -600,6 +600,7 @@ return [
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         name VARCHAR(120) NOT NULL,
         code VARCHAR(32) NOT NULL DEFAULT '',
+        domains VARCHAR(255) NOT NULL DEFAULT '',
         sort INT NOT NULL DEFAULT 100,
         active TINYINT(1) NOT NULL DEFAULT 1
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",

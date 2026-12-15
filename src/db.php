@@ -425,6 +425,7 @@ function db_upgrade(PDO $pdo): void
         ],
         'locations' => [
             'company_id' => "INT UNSIGNED NULL",
+            'domains'    => "VARCHAR(255) NOT NULL DEFAULT ''",
         ],
         'staff' => [
             'position'         => "VARCHAR(160) NOT NULL DEFAULT ''",
@@ -513,6 +514,7 @@ function db_upgrade(PDO $pdo): void
         ],
         'locations' => [
             'company_id' => 'INTEGER NULL',
+            'domains'    => "TEXT NOT NULL DEFAULT ''",
         ],
         'staff' => [
             'position'        => "TEXT NOT NULL DEFAULT ''",

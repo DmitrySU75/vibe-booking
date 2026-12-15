@@ -38,6 +38,11 @@
                 <input type="hidden" name="id" value="<?= (int)$loc['id'] ?>">
                 <label>Название<input name="name" value="<?= e($loc['name']) ?>" required maxlength="120"></label>
                 <label>Код<input name="code" value="<?= e($loc['code']) ?>" maxlength="32"></label>
+                <label>Домены сайта
+                    <input name="domains" value="<?= e((string)($loc['domains'] ?? '')) ?>" maxlength="255"
+                           placeholder="energy-base.ru, energy-glamp.ru">
+                    <span class="muted small">Через запятую, без http:// и www. По этим доменам приложение показывает только объекты этой локации.</span>
+                </label>
                 <label>Порядок<input name="sort" type="number" value="<?= (int)$loc['sort'] ?>" min="0" max="9999"></label>
                 <label>Юрлицо
                     <select name="company_id">

@@ -221,10 +221,15 @@ function page_embed_book(): void
     $guests = max(1, min(8, q_int('guests', 2)));
     $rv = embed_visit();
     $searched = q('in') !== '' && q('out') !== '';
-    $locationId = q_int('location') ?: q_int('object');
+    // Локация модуля: домен сайта, затем ?location= / ?object= (старые ссылки).
+    $locationId = public_location_id() ?: q_int('location') ?: q_int('object');
     $theme = embed_theme($locationId);
 
-    $types = $searched ? channel_available_room_types($dateIn, $dateOut, $guests) : [];
+    $typeFilter = q_int('type');
+    $types = $searched ? channel_available_room_types($dateIn, $dateOut, $guests, $locationId) : [];
+    if ($typeFilter > 0) {
+        $types = array_values(array_filter($types, static fn(array $t): bool => (int)$t['room_type_id'] === $typeFilter));
+    }
     if ($locationId > 0 && $types) {
         $objLoc = [];
         foreach (objects_all() as $o) {
@@ -242,7 +247,7 @@ function page_embed_book(): void
         $body .= $flash;
     }
 
-    $body .= '<form method="get" action="/embed/book" class="card">'
+    $body .= '<form method="get" action="/embed/book" class="card" id="room-check">'
         . '<div class="row">'
         . '<label>Заезд<input type="date" name="in" value="' . e($dateIn) . '" required></label>'
         . '<label>Выезд<input type="date" name="out" value="' . e($dateOut) . '" required></label>'
@@ -316,6 +321,13 @@ function embed_room_page(int $roomId): void
     $maxGuests = $places['guests'];
     $objRow = !empty($type['object_id']) ? object_get((int)$type['object_id']) : null;
     $locationId = (int)($objRow['location_id'] ?? 0);
+    // Сайт показывает только свои объекты: чужой номер по прямой ссылке не откроется.
+    $siteLocation = public_location_id();
+    if ($siteLocation > 0 && $siteLocation !== $locationId) {
+        embed_shell('Номер недоступен',
+            '<div class="flash">Этот номер не относится к этому сайту.</div>');
+        return;
+    }
     $theme = embed_theme($locationId);
 
     if ($isHourly) {
@@ -358,6 +370,9 @@ function embed_room_page(int $roomId): void
         . '<label>Время заезда<input type="time" name="from" value="' . e($timeFrom) . '"></label>'
         . '<label>Время выезда<input type="time" name="to" value="' . e($timeTo) . '"></label>'
         . '</div>'
+        . '<p class="small ' . ($free ? 'st-CONFIRMED' : 'st-CANCELLED') . '" id="room-status">'
+        . ($free ? 'Свободно на выбранный интервал' : ($isHourly ? 'Это время занято' : 'Номер занят на выбранные даты'))
+        . '</p>'
         . '<button class="btn" type="submit">Проверить</button>'
         . '</form>';
 
@@ -395,7 +410,11 @@ function embed_room_page(int $roomId): void
         . '<button class="btn" type="submit">Забронировать этот номер</button>'
         . '</form>';
 
-    embed_shell('Бронирование номера ' . (string)$room['name'], $body, '', $theme, $locationId);
+    // Занятость пересчитывается сама, как только гость меняет дату или время.
+    $autoCheck = '<script>(function(){var f=document.getElementById("room-check");if(!f){return;}'
+        . 'f.querySelectorAll("input[type=date],input[type=time],select[name=guests]").forEach(function(el){'
+        . 'el.addEventListener("change",function(){f.submit();});});})();</script>';
+    embed_shell('Бронирование номера ' . (string)$room['name'], $body, $autoCheck, $theme, $locationId);
 }
 
 function embed_guest_options(int $selected, int $max): string

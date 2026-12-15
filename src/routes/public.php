@@ -22,10 +22,19 @@ function public_booking_page(): void
     $dateOut = valid_date(q('out'));
     $guests = max(1, min(12, q_int('guests', 2)));
     $searched = $dateIn !== null && $dateOut !== null && $dateOut > $dateIn;
+    // Сайт = локация: домен определяет, чьи объекты показываем (?loc= — для разработки).
+    $locationId = public_location_id();
+    $typeId = q_int('type');
+    if ($typeId > 0 && $locationId > 0 && !type_in_location($typeId, $locationId)) {
+        $typeId = 0;
+    }
 
     $types = [];
     if ($searched) {
-        $types = channel_available_room_types($dateIn, $dateOut, $guests);
+        $types = channel_available_room_types($dateIn, $dateOut, $guests, $locationId);
+        if ($typeId > 0) {
+            $types = array_values(array_filter($types, static fn(array $t): bool => (int)$t['room_type_id'] === $typeId));
+        }
         foreach ($types as &$type) {
             $row = room_type_get((int)$type['room_type_id']);
             $type['description'] = (string)($row['description'] ?? '');
@@ -48,6 +57,8 @@ function public_booking_page(): void
         'dateIn' => $dateIn ?? date('Y-m-d'),
         'dateOut' => $dateOut ?? date('Y-m-d', strtotime('+2 days')),
         'guests' => $guests,
+        'locationId' => $locationId,
+        'typeId' => $typeId,
         'searched' => $searched,
         'types' => $types,
         'flash' => take_flashes(),

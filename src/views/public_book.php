@@ -7,6 +7,7 @@
 
 <section class="search-panel">
     <form method="get" action="/book" class="search-form">
+        <?php if (!empty($typeId)): ?><input type="hidden" name="type" value="<?= (int)$typeId ?>"><?php endif; ?>
         <label>Заезд<input type="date" name="in" value="<?= e($dateIn) ?>" required></label>
         <label>Выезд<input type="date" name="out" value="<?= e($dateOut) ?>" required></label>
         <label>Гостей
