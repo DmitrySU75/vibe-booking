@@ -563,4 +563,14 @@ return [
         k VARCHAR(64) NOT NULL PRIMARY KEY,
         v VARCHAR(255) NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS import_map (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        source VARCHAR(24) NOT NULL,
+        entity VARCHAR(24) NOT NULL,
+        external_id VARCHAR(64) NOT NULL,
+        local_id INT UNSIGNED NOT NULL,
+        updated_at DATETIME NULL,
+        UNIQUE KEY uq_import_map (source, entity, external_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 ];
