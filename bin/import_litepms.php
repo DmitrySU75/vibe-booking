@@ -341,12 +341,15 @@ try {
         $group = $catGroup[$ext] ?? '';
         $dirId = $dirIds[$group] ?? 0;
         $typeId = $catLocal[$ext] ?? import_map_id('litepms', 'category', $ext);
+        // В плане категории ещё не созданы: номер всё равно попадёт в справочник,
+        // поэтому показываем его как новый, а не «пропущенный».
+        $typeWillExist = $typeId > 0 || (!$apply && ($catNames[$ext] ?? '') !== '');
         foreach ($list as $r) {
             $rid = (string)($r['id'] ?? '');
             if ($rid === '') {
                 continue;
             }
-            if ($typeId <= 0 || $dirId <= 0) {
+            if (!$typeWillExist || $dirId <= 0) {
                 $roomPlan['skip']++;
                 continue;
             }
@@ -488,7 +491,7 @@ try {
         $extId = (string)$extId;
         $idx = $ratePlan[$extId] ?? null;
         $typeId = $catLocal[$extId] ?? import_map_id('litepms', 'category', $extId);
-        if ($idx === null || $typeId <= 0) {
+        if ($idx === null || ($typeId <= 0 && $apply)) {
             $rateStats['missing']++;
             $missingNames[] = $catName;
             continue;
@@ -513,7 +516,7 @@ try {
             mb_substr($catName, 0, 42), number_format($base, 0, '.', ' '),
             rtrim(rtrim(number_format($weekendPct, 2, '.', ''), '0'), '.'), $tariff['title'],
             $tariff['active'] ? '' : ' (неактивен)'));
-        if ($apply) {
+        if ($apply && $typeId > 0) {
             $pdo->prepare('UPDATE room_types SET base_price = ?, weekend_pct = ?, min_stay = ? WHERE id = ?')
                 ->execute([$base, $weekendPct, max(1, $tariff['min_stay']), $typeId]);
         }
