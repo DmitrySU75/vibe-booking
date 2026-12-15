@@ -331,6 +331,7 @@ function page_booking_new(): void
         'guests' => $guests,
         'available' => $available,
         'totals' => $totals,
+        'tariffs' => tariffs_all(null, true),
         'hourlyRooms' => $hourlyRooms,
         'kind' => q('kind') === 'hour' ? 'HOUR' : 'NIGHT',
         'preselectedRoom' => q_int('room'),

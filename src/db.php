@@ -392,6 +392,7 @@ function db_upgrade(PDO $pdo): void
             'b24_entity_type'   => "VARCHAR(8) NOT NULL DEFAULT ''",
             'tax_rate'          => "DECIMAL(5,2) NOT NULL DEFAULT 0",
             'tax_amount'        => "DECIMAL(12,2) NOT NULL DEFAULT 0",
+            'tariff_id'         => "INT UNSIGNED NULL",
         ],
         'guests' => [
             'b24_contact_id' => "INT UNSIGNED NULL",
@@ -473,6 +474,7 @@ function db_upgrade(PDO $pdo): void
             'b24_entity_type'   => "TEXT NOT NULL DEFAULT ''",
             'tax_rate'          => 'NUMERIC NOT NULL DEFAULT 0',
             'tax_amount'        => 'NUMERIC NOT NULL DEFAULT 0',
+            'tariff_id'         => 'INTEGER NULL',
         ],
         'guests' => [
             'b24_contact_id' => 'INTEGER NULL',

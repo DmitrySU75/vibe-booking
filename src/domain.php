@@ -1167,6 +1167,8 @@ function booking_create(array $data, bool $managed = false): array
         }
         $roomTypeId = (int)$room['room_type_id'];
         $typeRow = room_type_get($roomTypeId);
+        // Почасовая бронь идёт без тарифа; для суточной заполняется ниже.
+        $tariffId = null;
 
         if ($kind === 'HOUR') {
             $roomRow = room_get($roomId) ?? [];
@@ -1198,9 +1200,30 @@ function booking_create(array $data, bool $managed = false): array
                 $pdo->rollBack();
                 return ['ok' => false, 'error' => 'Номер занят на выбранные даты.'];
             }
-            $total = isset($data['total']) && (float)$data['total'] > 0
-                ? (float)$data['total']
-                : stay_total($roomTypeId, $dateIn, $dateOut);
+            $requestedTariff = (int)($data['tariff_id'] ?? 0);
+            if ($requestedTariff > 0) {
+                // Тариф проверяет свои ограничения: дни заезда/выезда, срок, закрытие дат.
+                $quote = tariff_quote(
+                    $requestedTariff,
+                    $roomTypeId,
+                    $dateIn,
+                    $dateOut,
+                    max(1, (int)($data['adults'] ?? 1)),
+                    date('Y-m-d')
+                );
+                if (!$quote['available']) {
+                    $pdo->rollBack();
+                    return ['ok' => false, 'error' => $quote['reason']];
+                }
+                $tariffId = $requestedTariff;
+                $total = isset($data['total']) && (float)$data['total'] > 0
+                    ? (float)$data['total']
+                    : $quote['total'];
+            } else {
+                $total = isset($data['total']) && (float)$data['total'] > 0
+                    ? (float)$data['total']
+                    : stay_total($roomTypeId, $dateIn, $dateOut);
+            }
         }
 
         $prepay = prepay_for_type($typeRow, $total);
@@ -1240,7 +1263,7 @@ function booking_create(array $data, bool $managed = false): array
             'status', 'total', 'prepaid', 'prepay_required', 'prepay_due_at',
             'source', 'channel_id', 'external_id', 'roistat_visit', 'comment', 'created_by',
             'company_id', 'payment_method_id', 'bank_account_id',
-            'tax_rate', 'tax_amount',
+            'tax_rate', 'tax_amount', 'tariff_id',
         ];
         $values = [
             $code,
@@ -1273,6 +1296,7 @@ function booking_create(array $data, bool $managed = false): array
             $bankId,
             $taxRate,
             $taxAmount,
+            $tariffId,
         ];
         $placeholders = implode(',', array_fill(0, count($values), '?'));
         $stmt = $pdo->prepare('INSERT INTO bookings (' . implode(',', $columns) . ", created_at)

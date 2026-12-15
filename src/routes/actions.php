@@ -67,6 +67,7 @@ function action_booking_create(): void
         'time_to' => $timeTo,
         'adults' => post_int('adults', 1),
         'children' => post_int('children', 0),
+        'tariff_id' => post_int('tariff_id'),
         'guest_id' => $guestId,
         'status' => post('status', 'CONFIRMED'),
         'comment' => post('comment'),

@@ -249,6 +249,7 @@ return [
         total DECIMAL(12,2) NOT NULL DEFAULT 0,
         tax_rate DECIMAL(5,2) NOT NULL DEFAULT 0,
         tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+        tariff_id INT UNSIGNED NULL,
         prepaid DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_required DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_due_at DATETIME NULL,

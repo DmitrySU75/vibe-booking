@@ -157,6 +157,14 @@
         </label>
         <label>Взрослых <input type="number" name="adults" value="<?= (int)$guests ?>" min="1" max="12"></label>
         <label>Детей <input type="number" name="children" value="0" min="0" max="8"></label>
+        <label class="span2">Тариф
+            <select name="tariff_id">
+                <option value="0">По умолчанию — базовые цены категории</option>
+                <?php foreach ($tariffs as $tar): ?>
+                    <option value="<?= (int)$tar['id'] ?>"><?= e((string)$tar['name']) ?><?= $tar['location_name'] ? ' · ' . e((string)$tar['location_name']) : '' ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
 
         <label>Фамилия<input name="last_name" required maxlength="80"></label>
         <label>Имя<input name="first_name" maxlength="80"></label>
