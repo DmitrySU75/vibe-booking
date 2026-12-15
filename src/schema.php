@@ -200,6 +200,26 @@ return [
         KEY idx_tcl_date (close_date)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
+    "CREATE TABLE IF NOT EXISTS promo_codes (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        code VARCHAR(40) NOT NULL,
+        name VARCHAR(120) NOT NULL DEFAULT '',
+        discount_type VARCHAR(10) NOT NULL DEFAULT 'PERCENT',
+        value DECIMAL(12,2) NOT NULL DEFAULT 0,
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        limit_total INT UNSIGNED NOT NULL DEFAULT 0,
+        used INT UNSIGNED NOT NULL DEFAULT 0,
+        valid_from DATE NULL,
+        valid_to DATE NULL,
+        stay_from DATE NULL,
+        stay_to DATE NULL,
+        min_nights TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        max_nights TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        days_before_arrival SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_promo_code (code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
     "CREATE TABLE IF NOT EXISTS guests (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         last_name VARCHAR(80) NOT NULL DEFAULT '',
@@ -250,6 +270,8 @@ return [
         tax_rate DECIMAL(5,2) NOT NULL DEFAULT 0,
         tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
         tariff_id INT UNSIGNED NULL,
+        promo_code VARCHAR(40) NOT NULL DEFAULT '',
+        discount DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepaid DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_required DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_due_at DATETIME NULL,

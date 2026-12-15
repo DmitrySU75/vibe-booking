@@ -68,6 +68,7 @@ function action_booking_create(): void
         'adults' => post_int('adults', 1),
         'children' => post_int('children', 0),
         'tariff_id' => post_int('tariff_id'),
+        'promo_code' => post('promo_code'),
         'guest_id' => $guestId,
         'status' => post('status', 'CONFIRMED'),
         'comment' => post('comment'),
@@ -1034,6 +1035,64 @@ function action_tariff_closure_delete(): void
     db()->prepare('DELETE FROM tariff_closures WHERE id = ?')->execute([post_int('id')]);
     flash('success', 'Закрытие снято.');
     redirect('/tariffs');
+}
+
+/* ---------- Промокоды ---------- */
+
+function action_promo_save(): void
+{
+    $code = strtoupper(mb_substr(trim(post('code')), 0, 40));
+    if ($code === '' || preg_match('/^[A-Z0-9_-]+$/', $code) !== 1) {
+        flash('error', 'Код может содержать только латинские буквы, цифры, дефис и подчёркивание.');
+        redirect('/promos');
+    }
+    if (promo_by_code($code)) {
+        flash('error', 'Промокод с таким кодом уже есть.');
+        redirect('/promos');
+    }
+    $type = post('discount_type') === 'AMOUNT' ? 'AMOUNT' : 'PERCENT';
+    $value = round(post_float('value'), 2);
+    if ($value <= 0) {
+        flash('error', 'Укажите размер скидки.');
+        redirect('/promos');
+    }
+    if ($type === 'PERCENT' && $value > 100) {
+        $value = 100.0;
+    }
+    db()->prepare('INSERT INTO promo_codes (code, name, discount_type, value, active, limit_total, used,
+        valid_from, valid_to, stay_from, stay_to, min_nights, max_nights, days_before_arrival)
+        VALUES (?,?,?,?,?,?,0,?,?,?,?,?,?,?)')
+        ->execute([
+            $code,
+            mb_substr(trim(post('name')), 0, 120),
+            $type,
+            $value,
+            post('active') !== '' && post('active') !== '0' ? 1 : 0,
+            max(0, post_int('limit_total', 0)),
+            valid_date(post('valid_from')),
+            valid_date(post('valid_to')),
+            valid_date(post('stay_from')),
+            valid_date(post('stay_to')),
+            max(0, min(30, post_int('min_nights', 0))),
+            max(0, min(30, post_int('max_nights', 0))),
+            max(0, min(365, post_int('days_before_arrival', 0))),
+        ]);
+    flash('success', 'Промокод ' . $code . ' создан.');
+    redirect('/promos');
+}
+
+function action_promo_toggle(): void
+{
+    db()->prepare('UPDATE promo_codes SET active = 1 - active WHERE id = ?')->execute([post_int('id')]);
+    flash('success', 'Промокод обновлён.');
+    redirect('/promos');
+}
+
+function action_promo_delete(): void
+{
+    db()->prepare('DELETE FROM promo_codes WHERE id = ?')->execute([post_int('id')]);
+    flash('success', 'Промокод удалён.');
+    redirect('/promos');
 }
 
 function action_staff_save(): void

@@ -569,6 +569,29 @@ function dispatch(string $method, string $path): void
         action_tariff_closure_delete();
         return;
     }
+    if ($path === '/promos' && $method === 'GET') {
+        require_perm('rates.view');
+        page_promos();
+        return;
+    }
+    if ($path === '/promos/save' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_promo_save();
+        return;
+    }
+    if ($path === '/promos/toggle' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_promo_toggle();
+        return;
+    }
+    if ($path === '/promos/delete' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_promo_delete();
+        return;
+    }
     if ($path === '/reports' && $method === 'GET') {
         require_perm('reports.view');
         page_reports();

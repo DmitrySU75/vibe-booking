@@ -109,6 +109,7 @@ function public_booking_submit(): void
         'date_out' => $dateOut,
         'adults' => $adults,
         'children' => $children,
+        'promo_code' => post('promo_code'),
         'guest_id' => $guestId,
         'status' => 'PENDING',
         'source' => 'SITE',

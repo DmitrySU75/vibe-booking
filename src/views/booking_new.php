@@ -165,6 +165,9 @@
                 <?php endforeach; ?>
             </select>
         </label>
+        <label class="span2">Промокод (скидка на проживание)
+            <input name="promo_code" maxlength="40" placeholder="Оставьте пустым, если промокода нет" style="text-transform:uppercase">
+        </label>
 
         <label>Фамилия<input name="last_name" required maxlength="80"></label>
         <label>Имя<input name="first_name" maxlength="80"></label>

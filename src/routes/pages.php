@@ -670,6 +670,14 @@ function page_tariffs(): void
     ]);
 }
 
+/** Промокоды: скидка на проживание, лимит на код целиком. */
+function page_promos(): void
+{
+    view('promos', [
+        'promos' => promo_all(),
+    ]);
+}
+
 /** CSV-выгрузка отчёта за период: сводка, категории, каналы, источники и занятость по дням. */
 function page_reports_export(): void
 {

@@ -50,6 +50,7 @@
                                 <input name="name" placeholder="Имя и фамилия" required maxlength="160">
                                 <input name="phone" placeholder="Телефон" required maxlength="32">
                                 <input type="email" name="email" placeholder="E-mail" required maxlength="120" autocomplete="email">
+                                <input name="promo_code" placeholder="Промокод (если есть)" maxlength="40" style="text-transform:uppercase">
                             </div>
                             <button class="btn" type="submit">Забронировать</button>
                         </form>

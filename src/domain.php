@@ -574,6 +574,112 @@ function tariff_price_types(): array
     ];
 }
 
+/* ---------- Промокоды ---------- */
+
+function promo_all(bool $onlyActive = false): array
+{
+    $sql = 'SELECT * FROM promo_codes' . ($onlyActive ? ' WHERE active = 1' : '')
+        . ' ORDER BY active DESC, id DESC';
+    return db()->query($sql)->fetchAll();
+}
+
+function promo_by_code(string $code): ?array
+{
+    $code = strtoupper(trim($code));
+    if ($code === '') {
+        return null;
+    }
+    $stmt = db()->prepare('SELECT * FROM promo_codes WHERE code = ?');
+    $stmt->execute([$code]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+/**
+ * Проверка промокода и скидка на проживание.
+ * Скидка считается только от суммы проживания — услуги и налог не уменьшаются.
+ */
+function promo_check(string $code, float $stayTotal, string $dateIn, string $dateOut, ?string $bookedOn = null): array
+{
+    $result = ['ok' => false, 'message' => '', 'promo' => null, 'discount' => 0.0];
+    $promo = promo_by_code($code);
+    if (!$promo) {
+        $result['message'] = 'Промокод не найден.';
+        return $result;
+    }
+    $result['promo'] = $promo;
+    if (!(int)$promo['active']) {
+        $result['message'] = 'Промокод отключён.';
+        return $result;
+    }
+    $today = $bookedOn ?? date('Y-m-d');
+    if ($promo['valid_from'] !== null && $today < $promo['valid_from']) {
+        $result['message'] = 'Промокод ещё не действует.';
+        return $result;
+    }
+    if ($promo['valid_to'] !== null && $today > $promo['valid_to']) {
+        $result['message'] = 'Срок действия промокода истёк.';
+        return $result;
+    }
+    $limit = (int)$promo['limit_total'];
+    if ($limit > 0 && (int)$promo['used'] >= $limit) {
+        $result['message'] = 'Лимит использований промокода исчерпан.';
+        return $result;
+    }
+    if ($promo['stay_from'] !== null && $dateOut <= $promo['stay_from']) {
+        $result['message'] = 'Промокод не действует на эти даты проживания.';
+        return $result;
+    }
+    if ($promo['stay_to'] !== null && $dateIn > $promo['stay_to']) {
+        $result['message'] = 'Промокод не действует на эти даты проживания.';
+        return $result;
+    }
+    $nights = count(date_range($dateIn, $dateOut));
+    $minN = (int)$promo['min_nights'];
+    if ($minN > 0 && $nights < $minN) {
+        $result['message'] = 'Промокод действует от ' . $minN . ' ноч.';
+        return $result;
+    }
+    $maxN = (int)$promo['max_nights'];
+    if ($maxN > 0 && $nights > $maxN) {
+        $result['message'] = 'Промокод действует до ' . $maxN . ' ноч.';
+        return $result;
+    }
+    $lead = (int)$promo['days_before_arrival'];
+    if ($lead > 0) {
+        $diff = (int)(new DateTimeImmutable($today))->setTime(0, 0)
+            ->diff((new DateTimeImmutable($dateIn))->setTime(0, 0))->format('%r%a');
+        if ($diff < $lead) {
+            $result['message'] = 'Промокод действует при бронировании не позднее чем за ' . $lead . ' дн.';
+            return $result;
+        }
+    }
+
+    $value = (float)$promo['value'];
+    $discount = $promo['discount_type'] === 'AMOUNT'
+        ? $value
+        : round($stayTotal * $value / 100, 2);
+    $discount = round(min($stayTotal, max(0.0, $discount)), 2);
+    if ($discount <= 0) {
+        $result['message'] = 'Промокод не даёт скидки на эту бронь.';
+        return $result;
+    }
+
+    $result['ok'] = true;
+    $result['discount'] = $discount;
+    $result['message'] = 'Скидка ' . money($discount);
+    return $result;
+}
+
+/** Отметка использования промокода: не больше лимита даже при гонке. */
+function promo_consume(int $promoId): bool
+{
+    $stmt = db()->prepare('UPDATE promo_codes SET used = used + 1
+        WHERE id = ? AND (limit_total = 0 OR used < limit_total)');
+    $stmt->execute([$promoId]);
+    return $stmt->rowCount() > 0;
+}
+
 /** Ночные цены тарифа: база категории или сезонные цены тарифа. */
 function tariff_night_prices(int $tariffId, int $roomTypeId, string $dateIn, string $dateOut): array
 {
@@ -1226,7 +1332,31 @@ function booking_create(array $data, bool $managed = false): array
             }
         }
 
-        $prepay = prepay_for_type($typeRow, $total);
+        // Промокод: скидка только на проживание, услуги и налог не уменьшаются.
+        $promoCode = '';
+        $discount = 0.0;
+        if ($kind === 'NIGHT' && trim((string)($data['promo_code'] ?? '')) !== '') {
+            $promo = promo_check(
+                (string)$data['promo_code'],
+                (float)$total,
+                $dateIn,
+                $dateOut,
+                date('Y-m-d')
+            );
+            if (!$promo['ok']) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => $promo['message']];
+            }
+            if (!promo_consume((int)$promo['promo']['id'])) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Лимит использований промокода исчерпан.'];
+            }
+            $promoCode = (string)$promo['promo']['code'];
+            $discount = (float)$promo['discount'];
+            $total = round(max(0.0, (float)$total - $discount), 2);
+        }
+        // Предоплата считается от суммы уже со скидкой.
+        $prepay = prepay_for_type($typeRow, (float)$total);
         $status = (string)($data['status'] ?? 'CONFIRMED');
         if ($prepay > 0 && ($data['source'] ?? 'MANUAL') === 'SITE' && $status === 'PENDING') {
             $status = 'AWAITING';
@@ -1264,6 +1394,7 @@ function booking_create(array $data, bool $managed = false): array
             'source', 'channel_id', 'external_id', 'roistat_visit', 'comment', 'created_by',
             'company_id', 'payment_method_id', 'bank_account_id',
             'tax_rate', 'tax_amount', 'tariff_id',
+            'promo_code', 'discount',
         ];
         $values = [
             $code,
@@ -1297,6 +1428,8 @@ function booking_create(array $data, bool $managed = false): array
             $taxRate,
             $taxAmount,
             $tariffId,
+            $promoCode,
+            $discount,
         ];
         $placeholders = implode(',', array_fill(0, count($values), '?'));
         $stmt = $pdo->prepare('INSERT INTO bookings (' . implode(',', $columns) . ", created_at)
