@@ -55,6 +55,52 @@ function object_profile_for_room(int $roomId): array
     return $data;
 }
 
+/**
+ * Туристический налог берётся только из настроек конкретной локации:
+ * глобальные и направленченские значения не наследуются, чтобы налог
+ * не включался там, где его не задавали.
+ */
+function tax_config_for_room(int $roomId): array
+{
+    $off = ['enabled' => false, 'rate' => 0.0];
+    if ($roomId <= 0) {
+        return $off;
+    }
+    $stmt = db()->prepare('SELECT o.location_id
+        FROM rooms r
+        JOIN room_types t ON t.id = r.room_type_id
+        LEFT JOIN objects o ON o.id = t.object_id
+        WHERE r.id = ?');
+    $stmt->execute([$roomId]);
+    $locationId = (int)($stmt->fetchColumn() ?: 0);
+    return tax_config_for_location($locationId);
+}
+
+function tax_config_for_location(int $locationId): array
+{
+    $off = ['enabled' => false, 'rate' => 0.0];
+    if ($locationId <= 0 || !function_exists('setting_value_at')) {
+        return $off;
+    }
+    $raw = setting_value_at('location', $locationId, 'object_profile');
+    $data = json_decode((string)($raw ?? '{}'), true);
+    $data = is_array($data) ? $data : [];
+    $rate = max(0.0, min(100.0, (float)($data['tax_rate'] ?? 0)));
+    if (empty($data['tax_enabled']) || $rate <= 0) {
+        return $off;
+    }
+    return ['enabled' => true, 'rate' => $rate];
+}
+
+/** Сумма турналога по стоимости проживания; округление до копеек. */
+function tax_amount_for(float $total, float $rate): float
+{
+    if ($total <= 0 || $rate <= 0) {
+        return 0.0;
+    }
+    return round($total * $rate / 100, 2);
+}
+
 function object_get(int $id): ?array
 {
     $stmt = db()->prepare('SELECT * FROM objects WHERE id = ?');
@@ -826,12 +872,19 @@ function booking_create(array $data, bool $managed = false): array
                 $methodId = 0;
             }
         }
+        // Турналог фиксируем в брони: ставка локации может измениться,
+        // а сумма за проживание остаётся той, что была при заезде.
+        $taxCfg = tax_config_for_room($roomId);
+        $taxRate = $taxCfg['enabled'] ? (float)$taxCfg['rate'] : 0.0;
+        $taxAmount = tax_amount_for((float)$total, $taxRate);
+
         $columns = [
             'code', 'group_code', 'group_id', 'object_id', 'room_id', 'room_type_id', 'guest_id',
             'date_in', 'date_out', 'kind', 'time_from', 'time_to', 'adults', 'children',
             'status', 'total', 'prepaid', 'prepay_required', 'prepay_due_at',
             'source', 'channel_id', 'external_id', 'roistat_visit', 'comment', 'created_by',
             'company_id', 'payment_method_id', 'bank_account_id',
+            'tax_rate', 'tax_amount',
         ];
         $values = [
             $code,
@@ -840,7 +893,7 @@ function booking_create(array $data, bool $managed = false): array
             (int)$room['object_id'],
             $roomId,
             $roomTypeId,
-            $data['guest_id'] ? (int)$data['guest_id'] : null,
+            !empty($data['guest_id']) ? (int)$data['guest_id'] : null,
             $dateIn,
             $dateOut,
             $kind,
@@ -862,6 +915,8 @@ function booking_create(array $data, bool $managed = false): array
             $companyId,
             $methodId > 0 ? $methodId : null,
             $bankId,
+            $taxRate,
+            $taxAmount,
         ];
         $placeholders = implode(',', array_fill(0, count($values), '?'));
         $stmt = $pdo->prepare('INSERT INTO bookings (' . implode(',', $columns) . ", created_at)

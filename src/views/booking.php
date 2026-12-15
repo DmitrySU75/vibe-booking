@@ -81,10 +81,20 @@
                     <span class="muted">· валюта объекта: <?= e((string)$profile['currency']) ?></span>
                 <?php endif; ?>
             </dd>
-            <?php if (!empty($profile['tax_enabled']) && (float)($profile['tax_rate'] ?? 0) > 0): ?>
+            <?php
+            // Ставка и сумма фиксируются в брони при создании: изменение ставки
+            // в настройках локации не переписывает прошлые брони.
+            $taxRate = (float)($b['tax_rate'] ?? 0);
+            $taxAmount = (float)($b['tax_amount'] ?? 0);
+            if ($taxRate <= 0 && !empty($profile['tax_enabled']) && (float)($profile['tax_rate'] ?? 0) > 0) {
+                $taxRate = (float)$profile['tax_rate'];
+                $taxAmount = tax_amount_for((float)$b['total'], $taxRate);
+            }
+            ?>
+            <?php if ($taxAmount > 0 || $taxRate > 0): ?>
                 <dt>Турналог</dt>
-                <dd><?= e(money(round((float)$b['total'] * (float)$profile['tax_rate'] / 100, 2))) ?>
-                    <span class="muted">ставка <?= e((string)(float)$profile['tax_rate']) ?>% объекта, в сумму брони не включён</span>
+                <dd><?= e(money($taxAmount)) ?>
+                    <span class="muted">ставка <?= e(rtrim(rtrim(number_format($taxRate, 2, '.', ''), '0'), '.')) ?>% локации, в сумму брони не включён</span>
                 </dd>
             <?php endif; ?>
             <dt>Оплачено</dt><dd><?= e(money($paid)) ?> <span class="muted">остаток <?= e(money(max(0, (float)$b['total'] - $paid))) ?></span></dd>

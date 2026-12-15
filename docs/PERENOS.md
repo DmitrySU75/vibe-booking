@@ -258,9 +258,12 @@ sudo certbot --nginx -d booking.example.ru
 # очередь выгрузки в Битрикс24 — каждые 3 минуты
 */3 * * * * www-data /usr/bin/php /var/www/booking/bin/b24_flush.php >> /var/log/booking-b24.log 2>&1
 
-# бэкап базы — каждую ночь, храним 14 дней
-0 3 * * * mysqldump -u booking -p<пароль> avs_booking | gzip > /backup/booking-$(date +\%F).sql.gz
+# полный бэкап (база + storage + config.local.php) — каждую ночь, храним 14 дней
+15 3 * * * www-data /usr/bin/php /var/www/booking/bin/backup.php --quiet >> /var/log/booking-backup.log 2>&1
 ```
+
+Архивы складываются в `storage/backups/`, старые удаляются автоматически.
+Восстановление — `php bin/restore.php <архив> --yes` (см. раздел 14).
 
 ## 12. Что меняется после переезда
 
@@ -283,9 +286,22 @@ sudo certbot --nginx -d booking.example.ru
 
 ```sh
 cd /var/www/booking
-rsync -avz --exclude storage/ ./ user@server:/var/www/booking/
+sudo -u www-data php bin/backup.php          # архив базы и storage в storage/backups/
+git pull origin main                         # код из репозитория
 sudo -u www-data php bin/migrate.php   # безопасно: только CREATE IF NOT EXISTS
 sudo systemctl reload php8.3-fpm
 ```
 
 Схема дополняется, существующие таблицы не пересоздаются — данные сохраняются.
+
+То же самое есть в интерфейсе: «Настройки» → «Обновление из git» (виден роли
+«Разработчик»). Кнопка «Создать бэкап» делает архив, «Проверить обновления»
+показывает разницу с `origin/main`, «Обновить» тянет код — но только если архив
+сделан за последние 30 часов и на сервере нет посторонних незакоммиченных
+изменений. Без свежего бэкапа обновление не запускается.
+
+Если обновление сломало работу, откат — восстановление из архива:
+
+```sh
+sudo -u www-data php bin/restore.php storage/backups/<архив>.zip --yes
+```

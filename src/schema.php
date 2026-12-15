@@ -180,6 +180,8 @@ return [
         children TINYINT UNSIGNED NOT NULL DEFAULT 0,
         status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
         total DECIMAL(12,2) NOT NULL DEFAULT 0,
+        tax_rate DECIMAL(5,2) NOT NULL DEFAULT 0,
+        tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepaid DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_required DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_due_at DATETIME NULL,

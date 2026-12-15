@@ -213,6 +213,19 @@ function action_settings_scope_save(): void
         ];
     } elseif ($section === 'object') {
         $key = 'object_profile';
+        // Турналог задаётся только для конкретной локации: на других уровнях
+        // поля не показываются, а уже сохранённые значения не затираются.
+        $taxEnabled = null;
+        $taxRate = null;
+        if ($scope === 'location') {
+            $taxEnabled = post('tax_enabled') === '1';
+            $taxRate = max(0, min(100, post_float('tax_rate')));
+        } else {
+            $existing = json_decode((string)(setting_value_at($targetType, $targetId, 'object_profile') ?? '{}'), true);
+            $existing = is_array($existing) ? $existing : [];
+            $taxEnabled = !empty($existing['tax_enabled']);
+            $taxRate = max(0, min(100, (float)($existing['tax_rate'] ?? 0)));
+        }
         $modes = ['ROOMS' => 1, 'CATEGORIES' => 1];
         $places = ['ROOM' => 1, 'ROOM_BED' => 1, 'APARTMENT' => 1, 'HOUSE' => 1,
             'COTTAGE' => 1, 'BUNGALOW' => 1, 'PLACE' => 1, 'GAZEBO' => 1, 'NONE' => 1];
@@ -230,8 +243,8 @@ function action_settings_scope_save(): void
             'currency'          => mb_substr(post('currency') ?: 'RUB', 0, 8),
             'price_decimals'    => max(0, min(2, post_int('price_decimals', 0))),
             'payment_mode'      => isset($payModes[$payMode]) ? $payMode : 'STAGED',
-            'tax_enabled'       => post('tax_enabled') === '1',
-            'tax_rate'          => max(0, min(100, post_float('tax_rate'))),
+            'tax_enabled'       => $taxEnabled,
+            'tax_rate'          => $taxRate,
             'vat_rate'          => max(0, min(100, post_float('vat_rate'))),
             'auto_status_out'   => mb_substr(post('auto_status_out'), 0, 12),
             'calendar_days'     => post('calendar_days') === '1',

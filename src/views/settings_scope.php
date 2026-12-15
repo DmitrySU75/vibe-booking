@@ -174,7 +174,9 @@
                         <?php endforeach; ?>
                     </select>
                 </label>
-                <label>Ставка турналога, %<input name="tax_rate" value="<?= e((string)(float)($op['tax_rate'] ?? 0)) ?>"></label>
+                <?php if (($ctx['scope'] ?? '') === 'location'): ?>
+                    <label>Ставка турналога, %<input name="tax_rate" value="<?= e((string)(float)($op['tax_rate'] ?? 0)) ?>"></label>
+                <?php endif; ?>
                 <label>Ставка НДС, %<input name="vat_rate" value="<?= e((string)(float)($op['vat_rate'] ?? 0)) ?>"></label>
                 <label>Статус при выезде
                     <select name="auto_status_out">
@@ -185,7 +187,12 @@
                 </label>
             </div>
             <label class="check"><input type="checkbox" name="children_enabled" value="1" <?= !empty($op['children_enabled']) ? 'checked' : '' ?>> Есть детское размещение</label>
-            <label class="check"><input type="checkbox" name="tax_enabled" value="1" <?= !empty($op['tax_enabled']) ? 'checked' : '' ?>> Считать туристический налог</label>
+            <?php if (($ctx['scope'] ?? '') === 'location'): ?>
+                <label class="check"><input type="checkbox" name="tax_enabled" value="1" <?= !empty($op['tax_enabled']) ? 'checked' : '' ?>> Считать туристический налог</label>
+                <p class="muted small">Турналог считается от стоимости проживания и хранится в каждой брони отдельно. Ставка задаётся только для этой локации — на соседние не распространяется.</p>
+            <?php else: ?>
+                <p class="muted small">Турналог включается и настраивается в настройках конкретной локации. На этом уровне он не задаётся.</p>
+            <?php endif; ?>
             <label class="check"><input type="checkbox" name="calendar_days" value="1" <?= !empty($op['calendar_days']) ? 'checked' : '' ?>> Считать по календарным дням</label>
             <div class="row"><button class="btn" type="submit">Сохранить</button></div>
         </form>
