@@ -516,6 +516,59 @@ function dispatch(string $method, string $path): void
         action_rate_day_price();
         return;
     }
+    if ($path === '/tariffs' && $method === 'GET') {
+        require_perm('rates.view');
+        page_tariffs();
+        return;
+    }
+    if ($path === '/tariffs/save' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_tariff_save();
+        return;
+    }
+    if ($path === '/tariffs/delete' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_tariff_delete();
+        return;
+    }
+    if ($path === '/tariffs/condition/save' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_tariff_condition_save();
+        return;
+    }
+    if ($path === '/tariffs/condition/delete' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_tariff_condition_delete();
+        return;
+    }
+    if ($path === '/tariffs/period/save' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_tariff_period_save();
+        return;
+    }
+    if ($path === '/tariffs/period/delete' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_tariff_period_delete();
+        return;
+    }
+    if ($path === '/tariffs/closure/save' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_tariff_closure_save();
+        return;
+    }
+    if ($path === '/tariffs/closure/delete' && $method === 'POST') {
+        require_perm('rates.edit');
+        csrf_check();
+        action_tariff_closure_delete();
+        return;
+    }
     if ($path === '/reports' && $method === 'GET') {
         require_perm('reports.view');
         page_reports();

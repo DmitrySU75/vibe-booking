@@ -832,6 +832,209 @@ function action_rate_delete(): void
     redirect('/rates');
 }
 
+/* ---------- Тарифы и тарифные условия ---------- */
+
+function action_tariff_save(): void
+{
+    $id = post_int('id');
+    $name = trim(post('name'));
+    $locationId = post_int('location_id');
+    if ($name === '' || $locationId <= 0) {
+        flash('error', 'Название и локация тарифа обязательны.');
+        redirect('/tariffs');
+    }
+    $isDefault = post('is_default') !== '' && post('is_default') !== '0' ? 1 : 0;
+    $fields = [
+        'location_id' => $locationId,
+        'name' => mb_substr($name, 0, 120),
+        'description' => mb_substr(trim(post('description')), 0, 255),
+        'active' => post('active') !== '' && post('active') !== '0' ? 1 : 0,
+        'is_default' => $isDefault,
+        'sort' => max(0, post_int('sort', 10)),
+        'min_stay' => max(1, min(30, post_int('min_stay', 1))),
+        'max_stay' => max(0, min(30, post_int('max_stay', 0))),
+        'arrive_days' => tariff_days_string((array)($_POST['arrive_days'] ?? [])),
+        'depart_days' => tariff_days_string((array)($_POST['depart_days'] ?? [])),
+        'days_before_arrival' => max(0, min(365, post_int('days_before_arrival', 0))),
+        'prepay_pct' => max(0, min(100, post_float('prepay_pct'))),
+    ];
+    if ($isDefault === 1) {
+        db()->prepare('UPDATE tariffs SET is_default = 0 WHERE location_id = ?')->execute([$locationId]);
+    }
+    if ($id > 0) {
+        db()->prepare('UPDATE tariffs SET location_id = ?, name = ?, description = ?, active = ?, is_default = ?,
+            sort = ?, min_stay = ?, max_stay = ?, arrive_days = ?, depart_days = ?, days_before_arrival = ?,
+            prepay_pct = ? WHERE id = ?')
+            ->execute([
+                $fields['location_id'], $fields['name'], $fields['description'], $fields['active'],
+                $fields['is_default'], $fields['sort'], $fields['min_stay'], $fields['max_stay'],
+                $fields['arrive_days'], $fields['depart_days'], $fields['days_before_arrival'],
+                $fields['prepay_pct'], $id,
+            ]);
+        $tariffId = $id;
+    } else {
+        db()->prepare('INSERT INTO tariffs (location_id, name, description, active, is_default, sort, min_stay,
+            max_stay, arrive_days, depart_days, days_before_arrival, prepay_pct)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([
+                $fields['location_id'], $fields['name'], $fields['description'], $fields['active'],
+                $fields['is_default'], $fields['sort'], $fields['min_stay'], $fields['max_stay'],
+                $fields['arrive_days'], $fields['depart_days'], $fields['days_before_arrival'],
+                $fields['prepay_pct'],
+            ]);
+        $tariffId = (int)db()->lastInsertId();
+    }
+
+    db()->prepare('DELETE FROM tariff_room_types WHERE tariff_id = ?')->execute([$tariffId]);
+    $ins = db()->prepare('INSERT INTO tariff_room_types (tariff_id, room_type_id) VALUES (?,?)');
+    foreach ((array)($_POST['room_types'] ?? []) as $typeId) {
+        $typeId = (int)$typeId;
+        if ($typeId > 0) {
+            $ins->execute([$tariffId, $typeId]);
+        }
+    }
+
+    flash('success', 'Тариф «' . $fields['name'] . '» сохранён.');
+    redirect('/tariffs?location=' . $locationId . '#tariff-' . $tariffId);
+}
+
+function action_tariff_delete(): void
+{
+    $id = post_int('id');
+    foreach (['tariff_conditions', 'tariff_periods', 'tariff_closures', 'tariff_room_types'] as $table) {
+        db()->prepare("DELETE FROM $table WHERE tariff_id = ?")->execute([$id]);
+    }
+    db()->prepare('DELETE FROM tariffs WHERE id = ?')->execute([$id]);
+    flash('success', 'Тариф удалён.');
+    redirect('/tariffs');
+}
+
+function action_tariff_condition_save(): void
+{
+    $tariffId = post_int('tariff_id');
+    $tariff = tariff_get($tariffId);
+    if (!$tariff) {
+        flash('error', 'Тариф не найден.');
+        redirect('/tariffs');
+    }
+    $types = array_keys(tariff_price_types());
+    $priceType = post('price_type');
+    if (!in_array($priceType, $types, true)) {
+        $priceType = 'PERCENT_BASE';
+    }
+    $dateFrom = valid_date(post('date_from'));
+    $dateTo = valid_date(post('date_to'));
+    if ($dateFrom !== null && $dateTo !== null && $dateTo < $dateFrom) {
+        [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
+    }
+    $minNights = post_int('min_nights', 0);
+    $maxNights = post_int('max_nights', 0);
+    $adults = post_int('adults', 0);
+    $typeId = post_int('room_type_id');
+    $row = [
+        'tariff_id' => $tariffId,
+        'name' => mb_substr(trim(post('name')) ?: 'Условие', 0, 120),
+        'price_type' => $priceType,
+        'value' => round(post_float('value'), 2),
+        'date_from' => $dateFrom,
+        'date_to' => $dateTo,
+        'min_nights' => $minNights > 0 ? min(30, $minNights) : null,
+        'max_nights' => $maxNights > 0 ? min(30, $maxNights) : null,
+        'arrive_days' => tariff_days_string((array)($_POST['arrive_days'] ?? [])),
+        'adults' => $adults > 0 ? min(12, $adults) : null,
+        'room_type_id' => $typeId > 0 ? $typeId : null,
+        'active' => post('active') !== '' && post('active') !== '0' ? 1 : 0,
+        'priority' => max(0, min(999, post_int('priority', 10))),
+    ];
+    $id = post_int('id');
+    if ($id > 0) {
+        db()->prepare('UPDATE tariff_conditions SET name = ?, price_type = ?, value = ?, date_from = ?, date_to = ?,
+            min_nights = ?, max_nights = ?, arrive_days = ?, adults = ?, room_type_id = ?, active = ?, priority = ?
+            WHERE id = ? AND tariff_id = ?')
+            ->execute([
+                $row['name'], $row['price_type'], $row['value'], $row['date_from'], $row['date_to'],
+                $row['min_nights'], $row['max_nights'], $row['arrive_days'], $row['adults'],
+                $row['room_type_id'], $row['active'], $row['priority'], $id, $tariffId,
+            ]);
+    } else {
+        db()->prepare('INSERT INTO tariff_conditions (tariff_id, name, price_type, value, date_from, date_to,
+            min_nights, max_nights, arrive_days, adults, room_type_id, active, priority)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([
+                $row['tariff_id'], $row['name'], $row['price_type'], $row['value'], $row['date_from'],
+                $row['date_to'], $row['min_nights'], $row['max_nights'], $row['arrive_days'],
+                $row['adults'], $row['room_type_id'], $row['active'], $row['priority'],
+            ]);
+    }
+    flash('success', 'Условие сохранено.');
+    redirect('/tariffs?location=' . (int)$tariff['location_id'] . '#tariff-' . $tariffId);
+}
+
+function action_tariff_condition_delete(): void
+{
+    db()->prepare('DELETE FROM tariff_conditions WHERE id = ?')->execute([post_int('id')]);
+    flash('success', 'Условие удалено.');
+    redirect('/tariffs');
+}
+
+function action_tariff_period_save(): void
+{
+    $tariffId = post_int('tariff_id');
+    $tariff = tariff_get($tariffId);
+    $dateFrom = valid_date(post('date_from'));
+    $dateTo = valid_date(post('date_to'));
+    $price = post_float('price');
+    if (!$tariff || $dateFrom === null || $dateTo === null || $dateTo < $dateFrom || $price <= 0) {
+        flash('error', 'Для периода нужны даты и цена.');
+        redirect('/tariffs');
+    }
+    db()->prepare('INSERT INTO tariff_periods (tariff_id, room_type_id, name, date_from, date_to, price, priority)
+        VALUES (?,?,?,?,?,?,?)')
+        ->execute([
+            $tariffId,
+            post_int('room_type_id') > 0 ? post_int('room_type_id') : null,
+            mb_substr(trim(post('name')) ?: 'Период', 0, 120),
+            $dateFrom, $dateTo, round($price, 2), max(0, min(999, post_int('priority', 10))),
+        ]);
+    flash('success', 'Период тарифа сохранён.');
+    redirect('/tariffs?location=' . (int)$tariff['location_id'] . '#tariff-' . $tariffId);
+}
+
+function action_tariff_period_delete(): void
+{
+    db()->prepare('DELETE FROM tariff_periods WHERE id = ?')->execute([post_int('id')]);
+    flash('success', 'Период удалён.');
+    redirect('/tariffs');
+}
+
+function action_tariff_closure_save(): void
+{
+    $tariffId = post_int('tariff_id');
+    $tariff = tariff_get($tariffId);
+    $date = valid_date(post('close_date'));
+    if (!$tariff || $date === null) {
+        flash('error', 'Укажите дату закрытия.');
+        redirect('/tariffs');
+    }
+    db()->prepare('DELETE FROM tariff_closures WHERE tariff_id = ? AND close_date = ?')->execute([$tariffId, $date]);
+    db()->prepare('INSERT INTO tariff_closures (tariff_id, close_date, no_checkin, no_checkout) VALUES (?,?,?,?)')
+        ->execute([
+            $tariffId,
+            $date,
+            post('no_checkin') !== '' && post('no_checkin') !== '0' ? 1 : 0,
+            post('no_checkout') !== '' && post('no_checkout') !== '0' ? 1 : 0,
+        ]);
+    flash('success', 'Дата закрыта для тарифа.');
+    redirect('/tariffs?location=' . (int)$tariff['location_id'] . '#tariff-' . $tariffId);
+}
+
+function action_tariff_closure_delete(): void
+{
+    db()->prepare('DELETE FROM tariff_closures WHERE id = ?')->execute([post_int('id')]);
+    flash('success', 'Закрытие снято.');
+    redirect('/tariffs');
+}
+
 function action_staff_save(): void
 {
     $id = post_int('id');

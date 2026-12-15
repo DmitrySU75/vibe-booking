@@ -638,6 +638,37 @@ function page_rates_calendar(): void
     ]);
 }
 
+/**
+ * Тарифы локации: список тарифов с условиями, сезонными ценами и закрытыми датами.
+ */
+function page_tariffs(): void
+{
+    $locationSel = q_int('location', 0) > 0 ? q_int('location') : null;
+    $tariffs = tariffs_all($locationSel);
+
+    $periodStmt = db()->prepare('SELECT * FROM tariff_periods WHERE tariff_id = ?
+        ORDER BY date_from DESC, priority DESC, id DESC LIMIT 40');
+    $closeStmt = db()->prepare('SELECT * FROM tariff_closures WHERE tariff_id = ?
+        ORDER BY close_date ASC LIMIT 40');
+    foreach ($tariffs as &$t) {
+        $id = (int)$t['id'];
+        $t['type_ids'] = tariff_type_ids($id);
+        $t['conditions'] = tariff_conditions_all($id, false);
+        $periodStmt->execute([$id]);
+        $t['periods'] = $periodStmt->fetchAll();
+        $closeStmt->execute([$id]);
+        $t['closures'] = $closeStmt->fetchAll();
+    }
+    unset($t);
+
+    view('tariffs', [
+        'tariffs' => $tariffs,
+        'types' => room_types_all(true),
+        'locations' => locations_available(),
+        'locationSel' => $locationSel,
+    ]);
+}
+
 /** CSV-выгрузка отчёта за период: сводка, категории, каналы, источники и занятость по дням. */
 function page_reports_export(): void
 {

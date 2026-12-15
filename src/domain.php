@@ -455,6 +455,287 @@ function stay_total(int $roomTypeId, string $dateIn, string $dateOut): float
     return array_sum(rates_for_stay($roomTypeId, $dateIn, $dateOut));
 }
 
+/* ---------- Тарифы и тарифные условия ---------- */
+
+function tariffs_all(?int $locationId = null, bool $onlyActive = false): array
+{
+    $sql = 'SELECT t.*, l.name AS location_name FROM tariffs t
+        LEFT JOIN locations l ON l.id = t.location_id';
+    $where = [];
+    $args = [];
+    if ($locationId !== null) {
+        $where[] = 't.location_id = ?';
+        $args[] = $locationId;
+    }
+    if ($onlyActive) {
+        $where[] = 't.active = 1';
+    }
+    if ($where) {
+        $sql .= ' WHERE ' . implode(' AND ', $where);
+    }
+    $sql .= ' ORDER BY t.is_default DESC, t.sort ASC, t.name ASC';
+    $stmt = db()->prepare($sql);
+    $stmt->execute($args);
+    return $stmt->fetchAll();
+}
+
+function tariff_get(int $id): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM tariffs WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+/** Категории тарифа. Пустой список — тариф действует на все категории локации. */
+function tariff_type_ids(int $tariffId): array
+{
+    $stmt = db()->prepare('SELECT room_type_id FROM tariff_room_types WHERE tariff_id = ?');
+    $stmt->execute([$tariffId]);
+    return array_map('intval', array_column($stmt->fetchAll(), 'room_type_id'));
+}
+
+function tariff_conditions_all(int $tariffId, bool $onlyActive = true): array
+{
+    $stmt = db()->prepare('SELECT * FROM tariff_conditions WHERE tariff_id = ?'
+        . ($onlyActive ? ' AND active = 1' : '')
+        . ' ORDER BY priority ASC, id ASC');
+    $stmt->execute([$tariffId]);
+    return $stmt->fetchAll();
+}
+
+/** Тариф по умолчанию для категории: свой у категории, иначе тариф локации. */
+function tariff_default_for_type(int $roomTypeId): ?array
+{
+    $stmt = db()->prepare('SELECT o.location_id FROM room_types t
+        LEFT JOIN objects o ON o.id = t.object_id WHERE t.id = ?');
+    $stmt->execute([$roomTypeId]);
+    $locId = (int)($stmt->fetchColumn() ?: 0);
+
+    $candidates = [];
+    if ($locId > 0) {
+        foreach (tariffs_all($locId, true) as $t) {
+            $candidates[] = $t;
+        }
+    }
+    foreach ($candidates as $t) {
+        if (!(int)$t['is_default']) {
+            continue;
+        }
+        $types = tariff_type_ids((int)$t['id']);
+        if (!$types || in_array($roomTypeId, $types, true)) {
+            return $t;
+        }
+    }
+    return null;
+}
+
+/** Дни недели из строки «1,2,3» — ISO-номера. */
+function tariff_days_set(string $value): array
+{
+    $out = [];
+    foreach (explode(',', $value) as $part) {
+        $n = (int)trim($part);
+        if ($n >= 1 && $n <= 7) {
+            $out[] = $n;
+        }
+    }
+    return $out;
+}
+
+/** Дни недели из чекбоксов формы → строка «1,3,5». */
+function tariff_days_string(array $values): string
+{
+    $days = [];
+    foreach ($values as $v) {
+        $n = (int)$v;
+        if ($n >= 1 && $n <= 7) {
+            $days[$n] = $n;
+        }
+    }
+    ksort($days);
+    return implode(',', $days);
+}
+
+/** Названия дней недели для подсказок в интерфейсе. */
+function tariff_days_labels(): array
+{
+    return [1 => 'пн', 2 => 'вт', 3 => 'ср', 4 => 'чт', 5 => 'пт', 6 => 'сб', 7 => 'вс'];
+}
+
+/** Типы цены тарифного условия. */
+function tariff_price_types(): array
+{
+    return [
+        'PERCENT_BASE' => '% от базовой цены',
+        'OFFSET_BASE' => 'Разница с базовой, ₽',
+        'PERCENT_PREV' => '% от цены после предыдущего условия',
+        'OFFSET_PREV' => 'Разница с предыдущим условием, ₽',
+    ];
+}
+
+/** Ночные цены тарифа: база категории или сезонные цены тарифа. */
+function tariff_night_prices(int $tariffId, int $roomTypeId, string $dateIn, string $dateOut): array
+{
+    $type = room_type_get($roomTypeId);
+    $base = (float)($type['base_price'] ?? 0);
+    $weekend = (float)($type['weekend_price'] ?? 0);
+
+    $stmt = db()->prepare('SELECT * FROM tariff_periods
+        WHERE tariff_id = ? AND date_from <= ? AND date_to >= ?
+          AND (room_type_id = ? OR room_type_id IS NULL)
+        ORDER BY priority DESC, (room_type_id IS NULL) ASC, id DESC');
+    $stmt->execute([$tariffId, $dateOut, $dateIn, $roomTypeId]);
+    $periods = $stmt->fetchAll();
+
+    $prices = [];
+    foreach (date_range($dateIn, $dateOut) as $day) {
+        $price = null;
+        foreach ($periods as $p) {
+            if ($day >= $p['date_from'] && $day <= $p['date_to']) {
+                $price = (float)$p['price'];
+                break;
+            }
+        }
+        if ($price === null) {
+            $price = $base;
+            $dow = (int)(new DateTimeImmutable($day))->format('N');
+            if (($dow === 5 || $dow === 6) && $weekend > 0) {
+                $price = $weekend;
+            }
+        }
+        $prices[$day] = $price;
+    }
+    return $prices;
+}
+
+/**
+ * Расчёт проживания по тарифу: база ночи, затем подходящие условия по порядку.
+ * Возвращает available=false с причиной, если тариф не действует для дат.
+ */
+function tariff_quote(
+    int $tariffId,
+    int $roomTypeId,
+    string $dateIn,
+    string $dateOut,
+    int $adults = 2,
+    ?string $bookedOn = null
+): array {
+    $result = ['available' => false, 'reason' => '', 'tariff' => null, 'nights' => [], 'total' => 0.0, 'applied' => []];
+    $tariff = tariff_get($tariffId);
+    if (!$tariff || !(int)$tariff['active']) {
+        $result['reason'] = 'Тариф не найден или отключён.';
+        return $result;
+    }
+    $result['tariff'] = $tariff;
+    $types = tariff_type_ids($tariffId);
+    if ($types && !in_array($roomTypeId, $types, true)) {
+        $result['reason'] = 'Тариф не действует для этой категории.';
+        return $result;
+    }
+
+    $nightsCount = count(date_range($dateIn, $dateOut));
+    if ($nightsCount <= 0) {
+        $result['reason'] = 'Даты выезда должны быть позже заезда.';
+        return $result;
+    }
+    $minStay = (int)$tariff['min_stay'];
+    if ($minStay > 1 && $nightsCount < $minStay) {
+        $result['reason'] = 'Минимум ' . $minStay . ' ноч. по тарифу.';
+        return $result;
+    }
+    $maxStay = (int)$tariff['max_stay'];
+    if ($maxStay > 0 && $nightsCount > $maxStay) {
+        $result['reason'] = 'Максимум ' . $maxStay . ' ноч. по тарифу.';
+        return $result;
+    }
+
+    $arriveDays = tariff_days_set((string)$tariff['arrive_days']);
+    if ($arriveDays && !in_array((int)(new DateTimeImmutable($dateIn))->format('N'), $arriveDays, true)) {
+        $result['reason'] = 'Заезд по тарифу разрешён только в выбранные дни недели.';
+        return $result;
+    }
+    $departDays = tariff_days_set((string)$tariff['depart_days']);
+    if ($departDays && !in_array((int)(new DateTimeImmutable($dateOut))->format('N'), $departDays, true)) {
+        $result['reason'] = 'Выезд по тарифу разрешён только в выбранные дни недели.';
+        return $result;
+    }
+
+    $leadDays = (int)$tariff['days_before_arrival'];
+    if ($leadDays > 0) {
+        $made = new DateTimeImmutable($bookedOn ?? 'today');
+        $arrival = new DateTimeImmutable($dateIn);
+        $diff = (int)$made->setTime(0, 0)->diff($arrival->setTime(0, 0))->format('%r%a');
+        if ($diff < $leadDays) {
+            $result['reason'] = 'Тариф действует при бронировании не позднее чем за ' . $leadDays . ' дн. до заезда.';
+            return $result;
+        }
+    }
+
+    $closeStmt = db()->prepare('SELECT * FROM tariff_closures
+        WHERE tariff_id = ? AND close_date IN (?, ?)');
+    $closeStmt->execute([$tariffId, $dateIn, $dateOut]);
+    foreach ($closeStmt->fetchAll() as $c) {
+        if ((string)$c['close_date'] === $dateIn && (int)$c['no_checkin']) {
+            $result['reason'] = 'На дату заезда тариф закрыт.';
+            return $result;
+        }
+        if ((string)$c['close_date'] === $dateOut && (int)$c['no_checkout']) {
+            $result['reason'] = 'На дату выезда тариф закрыт.';
+            return $result;
+        }
+    }
+
+    $basePrices = tariff_night_prices($tariffId, $roomTypeId, $dateIn, $dateOut);
+    $prices = $basePrices;
+    $arriveDow = (int)(new DateTimeImmutable($dateIn))->format('N');
+
+    foreach (tariff_conditions_all($tariffId) as $cond) {
+        if ($cond['room_type_id'] !== null && (int)$cond['room_type_id'] !== $roomTypeId) {
+            continue;
+        }
+        if ($cond['adults'] !== null && (int)$cond['adults'] !== $adults) {
+            continue;
+        }
+        $minN = $cond['min_nights'] !== null ? (int)$cond['min_nights'] : 0;
+        if ($minN > 0 && $nightsCount < $minN) {
+            continue;
+        }
+        $maxN = $cond['max_nights'] !== null ? (int)$cond['max_nights'] : 0;
+        if ($maxN > 0 && $nightsCount > $maxN) {
+            continue;
+        }
+        $condDays = tariff_days_set((string)$cond['arrive_days']);
+        if ($condDays && !in_array($arriveDow, $condDays, true)) {
+            continue;
+        }
+        if ($cond['date_from'] !== null && $cond['date_to'] !== null) {
+            // Условие действует, когда проживание пересекается с его периодом.
+            if ($dateOut <= $cond['date_from'] || $dateIn > $cond['date_to']) {
+                continue;
+            }
+        }
+
+        $type = (string)$cond['price_type'];
+        $value = (float)$cond['value'];
+        foreach ($prices as $day => $price) {
+            $from = $type === 'PERCENT_BASE' || $type === 'OFFSET_BASE' ? $basePrices[$day] : $price;
+            if ($type === 'PERCENT_BASE' || $type === 'PERCENT_PREV') {
+                $price = $from * $value / 100;
+            } else {
+                $price = $from + $value;
+            }
+            $prices[$day] = round(max(0.0, $price), 2);
+        }
+        $result['applied'][] = (string)$cond['name'];
+    }
+
+    $result['available'] = true;
+    $result['nights'] = $prices;
+    $result['total'] = round(array_sum($prices), 2);
+    return $result;
+}
+
 /* ---------- Почасовое бронирование ---------- */
 
 function valid_time(?string $value): ?string

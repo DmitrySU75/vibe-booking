@@ -133,6 +133,73 @@ return [
         KEY idx_rp_location (location_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
+    "CREATE TABLE IF NOT EXISTS tariffs (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        location_id INT UNSIGNED NULL,
+        name VARCHAR(120) NOT NULL,
+        description VARCHAR(255) NOT NULL DEFAULT '',
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        is_default TINYINT(1) NOT NULL DEFAULT 0,
+        sort INT NOT NULL DEFAULT 10,
+        min_stay TINYINT UNSIGNED NOT NULL DEFAULT 1,
+        max_stay TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        arrive_days VARCHAR(20) NOT NULL DEFAULT '',
+        depart_days VARCHAR(20) NOT NULL DEFAULT '',
+        days_before_arrival SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+        prepay_pct DECIMAL(5,2) NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_tariffs_location (location_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS tariff_room_types (
+        tariff_id INT UNSIGNED NOT NULL,
+        room_type_id INT UNSIGNED NOT NULL,
+        UNIQUE KEY uq_tariff_type (tariff_id, room_type_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS tariff_periods (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        tariff_id INT UNSIGNED NOT NULL,
+        room_type_id INT UNSIGNED NULL,
+        name VARCHAR(120) NOT NULL DEFAULT '',
+        date_from DATE NOT NULL,
+        date_to DATE NOT NULL,
+        price DECIMAL(12,2) NOT NULL,
+        priority INT NOT NULL DEFAULT 10,
+        KEY idx_tp_dates (date_from, date_to),
+        KEY idx_tp_tariff (tariff_id),
+        KEY idx_tp_type (room_type_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS tariff_conditions (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        tariff_id INT UNSIGNED NOT NULL,
+        name VARCHAR(120) NOT NULL DEFAULT '',
+        price_type VARCHAR(16) NOT NULL DEFAULT 'PERCENT_BASE',
+        value DECIMAL(12,2) NOT NULL DEFAULT 0,
+        date_from DATE NULL,
+        date_to DATE NULL,
+        min_nights TINYINT UNSIGNED NULL,
+        max_nights TINYINT UNSIGNED NULL,
+        arrive_days VARCHAR(20) NOT NULL DEFAULT '',
+        adults TINYINT UNSIGNED NULL,
+        room_type_id INT UNSIGNED NULL,
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        priority INT NOT NULL DEFAULT 10,
+        KEY idx_tc_tariff (tariff_id),
+        KEY idx_tc_dates (date_from, date_to)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS tariff_closures (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        tariff_id INT UNSIGNED NOT NULL,
+        close_date DATE NOT NULL,
+        no_checkin TINYINT(1) NOT NULL DEFAULT 0,
+        no_checkout TINYINT(1) NOT NULL DEFAULT 0,
+        KEY idx_tcl_tariff (tariff_id),
+        KEY idx_tcl_date (close_date)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
     "CREATE TABLE IF NOT EXISTS guests (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         last_name VARCHAR(80) NOT NULL DEFAULT '',

@@ -45,6 +45,7 @@
         <?php endif; ?>
         <?php if (can('rates.view')): ?>
             <a href="/rates" class="<?= ($active ?? '') === 'rates' ? 'on' : '' ?>">Тарифы</a>
+            <a href="/tariffs" class="<?= ($active ?? '') === 'tariffs' ? 'on' : '' ?>">Условия</a>
         <?php endif; ?>
         <?php if (can('reports.view')): ?>
             <a href="/reports" class="<?= ($active ?? '') === 'reports' ? 'on' : '' ?>">Отчёты</a>
