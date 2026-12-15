@@ -81,6 +81,18 @@
                     <span class="muted">· валюта объекта: <?= e((string)$profile['currency']) ?></span>
                 <?php endif; ?>
             </dd>
+            <?php $extraCount = (int)($b['extra_count'] ?? 0); ?>
+            <?php if ($extraCount > 0 || (float)($b['extra_amount'] ?? 0) > 0): ?>
+                <dt>Доп. места</dt>
+                <dd><?= $extraCount ?> мест · <?= e(money((float)($b['extra_amount'] ?? 0))) ?>
+                    <span class="muted">фиксированная цена категории, без скидок</span>
+                </dd>
+            <?php endif; ?>
+            <?php $guestNames = booking_guest_names((int)$b['id']); ?>
+            <?php if ($guestNames): ?>
+                <dt>Гости</dt>
+                <dd><?= e(implode(', ', $guestNames)) ?></dd>
+            <?php endif; ?>
             <?php
             // Ставка и сумма фиксируются в брони при создании: изменение ставки
             // в настройках локации не переписывает прошлые брони.

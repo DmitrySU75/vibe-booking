@@ -377,6 +377,7 @@ function db_upgrade(PDO $pdo): void
             'prepay_value'    => "DECIMAL(12,2) NOT NULL DEFAULT 30",
             'weekend_price'   => "DECIMAL(12,2) NOT NULL DEFAULT 0",
             'capacity_extra'  => "TINYINT UNSIGNED NOT NULL DEFAULT 0",
+            'extra_price'     => "DECIMAL(12,2) NOT NULL DEFAULT 0",
         ],
         'bookings' => [
             'kind'            => "VARCHAR(8) NOT NULL DEFAULT 'NIGHT'",
@@ -396,6 +397,8 @@ function db_upgrade(PDO $pdo): void
             'tariff_id'         => "INT UNSIGNED NULL",
             'promo_code'        => "VARCHAR(40) NOT NULL DEFAULT ''",
             'discount'          => "DECIMAL(12,2) NOT NULL DEFAULT 0",
+            'extra_count'       => "TINYINT UNSIGNED NOT NULL DEFAULT 0",
+            'extra_amount'      => "DECIMAL(12,2) NOT NULL DEFAULT 0",
         ],
         'guests' => [
             'b24_contact_id' => "INT UNSIGNED NULL",
@@ -462,6 +465,7 @@ function db_upgrade(PDO $pdo): void
             'prepay_value'    => 'NUMERIC NOT NULL DEFAULT 30',
             'weekend_price'   => 'NUMERIC NOT NULL DEFAULT 0',
             'capacity_extra'  => 'INTEGER NOT NULL DEFAULT 0',
+            'extra_price'     => 'NUMERIC NOT NULL DEFAULT 0',
         ],
         'bookings' => [
             'kind'            => "TEXT NOT NULL DEFAULT 'NIGHT'",
@@ -481,6 +485,8 @@ function db_upgrade(PDO $pdo): void
             'tariff_id'         => 'INTEGER NULL',
             'promo_code'        => "TEXT NOT NULL DEFAULT ''",
             'discount'          => 'NUMERIC NOT NULL DEFAULT 0',
+            'extra_count'       => 'INTEGER NOT NULL DEFAULT 0',
+            'extra_amount'      => 'NUMERIC NOT NULL DEFAULT 0',
         ],
         'guests' => [
             'b24_contact_id' => 'INTEGER NULL',

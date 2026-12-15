@@ -25,6 +25,7 @@ return [
         capacity_extra TINYINT UNSIGNED NOT NULL DEFAULT 0,
         base_price DECIMAL(12,2) NOT NULL DEFAULT 0,
         weekend_price DECIMAL(12,2) NOT NULL DEFAULT 0,
+        extra_price DECIMAL(12,2) NOT NULL DEFAULT 0,
         min_stay TINYINT UNSIGNED NOT NULL DEFAULT 1,
         prepay_required TINYINT(1) NOT NULL DEFAULT 0,
         prepay_type VARCHAR(8) NOT NULL DEFAULT 'PERCENT',
@@ -273,6 +274,8 @@ return [
         tariff_id INT UNSIGNED NULL,
         promo_code VARCHAR(40) NOT NULL DEFAULT '',
         discount DECIMAL(12,2) NOT NULL DEFAULT 0,
+        extra_count TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        extra_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepaid DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_required DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_due_at DATETIME NULL,
@@ -309,6 +312,16 @@ return [
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         KEY idx_bs_booking (booking_id),
         CONSTRAINT fk_bs_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS booking_guests (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        booking_id INT UNSIGNED NOT NULL,
+        name VARCHAR(160) NOT NULL DEFAULT '',
+        sort SMALLINT UNSIGNED NOT NULL DEFAULT 100,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_bg_booking (booking_id),
+        CONSTRAINT fk_bg_booking FOREIGN KEY (booking_id) REFERENCES bookings(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
     "CREATE TABLE IF NOT EXISTS booking_groups (

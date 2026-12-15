@@ -1355,6 +1355,14 @@ function booking_create(array $data, bool $managed = false): array
             $discount = (float)$promo['discount'];
             $total = round(max(0.0, (float)$total - $discount), 2);
         }
+        // Дополнительные места: цена фиксированная, из карточки категории.
+        // Скидки, тарифы и сезоны её не касаются — доплата идёт сверх проживания.
+        $guestsTotal = max(1, (int)($data['adults'] ?? 1)) + max(0, (int)($data['children'] ?? 0));
+        $nightsCount = $kind === 'NIGHT' ? count(date_range($dateIn, $dateOut)) : 0;
+        $extraQuote = $nightsCount > 0
+            ? stay_extra($typeRow ?: [], $guestsTotal, $nightsCount)
+            : ['count' => 0, 'amount' => 0.0];
+        $total = round((float)$total + (float)$extraQuote['amount'], 2);
         // Предоплата считается от суммы уже со скидкой.
         $prepay = prepay_for_type($typeRow, (float)$total);
         $status = (string)($data['status'] ?? 'CONFIRMED');
@@ -1395,6 +1403,7 @@ function booking_create(array $data, bool $managed = false): array
             'company_id', 'payment_method_id', 'bank_account_id',
             'tax_rate', 'tax_amount', 'tariff_id',
             'promo_code', 'discount',
+            'extra_count', 'extra_amount',
         ];
         $values = [
             $code,
@@ -1430,12 +1439,15 @@ function booking_create(array $data, bool $managed = false): array
             $tariffId,
             $promoCode,
             $discount,
+            (int)$extraQuote['count'],
+            (float)$extraQuote['amount'],
         ];
         $placeholders = implode(',', array_fill(0, count($values), '?'));
         $stmt = $pdo->prepare('INSERT INTO bookings (' . implode(',', $columns) . ", created_at)
             VALUES ({$placeholders},NOW())");
         $stmt->execute($values);
         $bookingId = (int)$pdo->lastInsertId();
+        booking_guests_set($bookingId, array_slice((array)($data['guest_names'] ?? []), 0, 20));
         booking_log($bookingId, (string)($data['created_by'] ?? 'Система'), 'create', [
             'in' => $dateIn, 'out' => $dateOut, 'kind' => $kind,
             'time' => $timeFrom . '-' . $timeTo, 'room' => $roomId, 'total' => $total, 'prepay' => $prepay,
@@ -1456,6 +1468,32 @@ function booking_create(array $data, bool $managed = false): array
         }
         app_log('booking_create failed', ['error' => $e->getMessage()]);
         return ['ok' => false, 'error' => 'Не удалось создать бронь. Повторите попытку.'];
+    }
+}
+
+/** ФИО гостей, введённые при бронировании (публичная форма). */
+function booking_guest_names(int $bookingId): array
+{
+    $stmt = db()->prepare("SELECT name FROM booking_guests
+        WHERE booking_id = ? AND name <> '' ORDER BY sort, id");
+    $stmt->execute([$bookingId]);
+    return array_values(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
+}
+
+/** Перезаписать список ФИО гостей брони. */
+function booking_guests_set(int $bookingId, array $names): void
+{
+    $pdo = db();
+    $pdo->prepare('DELETE FROM booking_guests WHERE booking_id = ?')->execute([$bookingId]);
+    $ins = $pdo->prepare('INSERT INTO booking_guests (booking_id, name, sort) VALUES (?,?,?)');
+    $sort = 10;
+    foreach ($names as $name) {
+        $name = trim((string)$name);
+        if ($name === '') {
+            continue;
+        }
+        $ins->execute([$bookingId, mb_substr($name, 0, 160), $sort]);
+        $sort += 10;
     }
 }
 
@@ -1787,6 +1825,22 @@ function capacity_split_plan(string $name, int $adults, int $extra): ?array
         return null;
     }
     return ['main' => $main, 'extra' => max(0, $extra) + ($adults - $main)];
+}
+
+/**
+ * Дополнительные места в брони: каждое место занимает один гость сверх основных.
+ * Цена берётся из карточки категории и не зависит от тарифов и сезонов.
+ *
+ * @return array{count:int, price:float, nights:int, amount:float}
+ */
+function stay_extra(array $type, int $guests, int $nights): array
+{
+    $places = room_type_places($type);
+    $price = max(0.0, (float)($type['extra_price'] ?? 0));
+    $nights = max(0, $nights);
+    $count = min($places['extra'], max(0, $guests - $places['main']));
+    $amount = round($count * $price * $nights, 2);
+    return ['count' => $count, 'price' => $price, 'nights' => $nights, 'amount' => $amount];
 }
 
 function guest_booking_stats(array $guestIds): array

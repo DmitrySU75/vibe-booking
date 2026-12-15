@@ -34,10 +34,17 @@
                     <?= amenities_badges_html($t['amenity_list'] ?? []) ?>
                     <p><?= e(mb_substr($t['description'], 0, 140)) ?></p>
                     <p class="muted small">Свободно номеров: <?= (int)$t['free_rooms'] ?> · мест: <?= e((string)($t['capacity_label'] ?? (int)$t['capacity'])) ?></p>
+                    <?php if ((float)($t['extra_price'] ?? 0) > 0): ?>
+                        <p class="muted small">Доп. место: <?= e(money((float)$t['extra_price'])) ?>/сутки</p>
+                    <?php endif; ?>
                     <div class="room-card-foot">
                         <div>
-                            <b><?= e(money((float)$t['price_total'])) ?></b>
+                            <b><?= e(money((float)($t['price_quote']['total'] ?? $t['price_total']))) ?></b>
                             <span class="muted"> за <?= nights_between($dateIn, $dateOut) ?> ноч.</span>
+                            <?php $ex = $t['extra_quote'] ?? ['count' => 0, 'amount' => 0.0]; ?>
+                            <?php if ((int)$ex['count'] > 0): ?>
+                                <div class="muted small">в т.ч. доп. места: <?= (int)$ex['count'] ?> × <?= e(money((float)($t['extra_price'] ?? 0))) ?> × <?= nights_between($dateIn, $dateOut) ?> = <?= e(money((float)$ex['amount'])) ?></div>
+                            <?php endif; ?>
                         </div>
                         <form method="post" action="/book">
                             <?= csrf_field() ?>
@@ -51,6 +58,11 @@
                                 <input name="phone" placeholder="Телефон" required maxlength="32">
                                 <input type="email" name="email" placeholder="E-mail" required maxlength="120" autocomplete="email">
                                 <input name="promo_code" placeholder="Промокод (если есть)" maxlength="40" style="text-transform:uppercase">
+                            </div>
+                            <div class="guest-fields">
+                                <?php for ($g = 1; $g <= (int)$guests; $g++): ?>
+                                    <input name="guest_name[]" placeholder="ФИО гостя <?= $g ?>" required maxlength="160">
+                                <?php endfor; ?>
                             </div>
                             <button class="btn" type="submit">Забронировать</button>
                         </form>

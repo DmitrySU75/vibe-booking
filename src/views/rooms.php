@@ -48,7 +48,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
 <section class="card">
     <h2>Категории и цены</h2>
     <table class="tbl">
-        <thead><tr><th>Категория</th><th>Код</th><th>Места (осн.+доп.)</th><th>Детских</th><th>База, ₽/ночь</th><th>Выходные</th><th>Номеров</th><th></th></tr></thead>
+        <thead><tr><th>Категория</th><th>Код</th><th>Места (осн.+доп.)</th><th>Детских</th><th>База, ₽/ночь</th><th>Выходные</th><th>Доп. место, ₽/сутки</th><th>Номеров</th><th></th></tr></thead>
         <tbody>
         <?php foreach ($types as $t): ?>
             <tr>
@@ -61,6 +61,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                 <td><?= (int)$t['capacity_children'] ?></td>
                 <td><?= e(money((float)$t['base_price'])) ?></td>
                 <td><?= e(money((float)($t['weekend_price'] ?? 0))) ?></td>
+                <td><?= (float)($t['extra_price'] ?? 0) > 0 ? e(money((float)$t['extra_price'])) : '<span class="muted">—</span>' ?></td>
                 <td><?= (int)($counts[(int)$t['id']] ?? 0) ?></td>
                 <td>
                     <?php if (can('rooms.edit')): ?>
@@ -86,6 +87,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                             <label>Название<input name="name" value="<?= e($t['name']) ?>" required maxlength="120"></label>
                             <label>База, ₽<input name="base_price" value="<?= e((string)(float)$t['base_price']) ?>"></label>
                             <label>Выходные, ₽<input name="weekend_price" value="<?= e((string)(float)($t['weekend_price'] ?? 0)) ?>"></label>
+                            <label>Доп. место, ₽/сутки<input name="extra_price" value="<?= e((string)(float)($t['extra_price'] ?? 0)) ?>"></label>
                             <label>Мин. ночей<input name="min_stay" value="<?= (int)$t['min_stay'] ?>"></label>
                             <label>Обязательна предоплата
                                 <select name="prepay_required">
@@ -138,6 +140,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                     </label>
                     <label>База, ₽/ночь<input name="base_price" value="0"></label>
                     <label>Выходные, ₽<input name="weekend_price" value="0"></label>
+                    <label>Доп. место, ₽/сутки<input name="extra_price" value="0"></label>
                     <label>Мин. ночей<input name="min_stay" value="1"></label>
                     <label>Основных мест<input name="capacity_adults" value="2"></label>
                     <label>Дополнительных мест<input name="capacity_extra" value="0"></label>

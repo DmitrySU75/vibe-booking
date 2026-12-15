@@ -275,11 +275,18 @@ function page_embed_book(): void
             . '<h3>' . e((string)$type['name']) . '</h3>'
             . amenities_badges_html(amenities_for_type($typeId))
             . '<p class="muted">Свободно: ' . (int)$type['free_rooms'] . ' · мест: ' . e((string)($type['capacity_label'] ?? (int)$type['capacity'])) . '</p>'
-            . '<p><span class="price">' . e(money((float)$type['price_total'])) . '</span>'
+            . ((float)($row['extra_price'] ?? 0) > 0
+                ? '<p class="muted">Доп. место: ' . e(money((float)$row['extra_price'])) . '/сутки</p>'
+                : '')
+            . '<p><span class="price">' . e(money(round((float)$type['price_total'] + (float)stay_extra($row ?: [], $guests, $nights)['amount'], 2))) . '</span>'
             . ' <span class="muted">за ' . $nights . ' ноч.</span></p>'
             . '<label>Имя<input name="name" required maxlength="120" autocomplete="name"></label>'
             . '<label>Телефон<input name="phone" required maxlength="32" autocomplete="tel"></label>'
             . '<label>E-mail<input type="email" name="email" required maxlength="120" autocomplete="email"></label>'
+            . implode('', array_map(
+                static fn(int $i): string => '<label>ФИО гостя ' . $i . '<input name="guest_name[]" required maxlength="160"></label>',
+                range(1, max(1, (int)$guests))
+            ))
             . '<button class="btn" type="submit">Забронировать</button>'
             . '</form>';
     }
@@ -331,6 +338,12 @@ function embed_room_page(int $roomId): void
         . '</p>'
         . '</div>';
 
+    // Доп. места: цена фиксированная, из карточки категории, и не зависит от тарифов.
+    $nightsStay = $isHourly ? 0 : max(1, nights_between($dateIn, $dateOut));
+    $extraQuote = stay_extra($type ?: [], $guests, $nightsStay);
+    $stayPrice = $isHourly ? $price : (float)$price;
+    $priceAll = round($stayPrice + (float)$extraQuote['amount'], 2);
+
     $body .= '<form method="get" action="/embed/book" class="card">'
         . '<input type="hidden" name="room" value="' . $roomId . '">'
         . '<input type="hidden" name="rv" value="' . e($rv) . '">'
@@ -366,11 +379,19 @@ function embed_room_page(int $roomId): void
         . '<p class="muted">' . e(dd($dateIn))
         . ($isHourly ? ', ' . e($timeFrom) . '–' . e($timeTo) : ' → ' . e(dd($dateOut)) . ' · заезд с ' . e($timeFrom) . ', выезд до ' . e($timeTo))
         . '</p>'
-        . '<p><span class="price">' . e(money($price)) . '</span>'
-        . ($isHourly ? '' : ' <span class="muted">за ' . max(1, nights_between($dateIn, $dateOut)) . ' ноч.</span>') . '</p>'
+        . '<p><span class="price">' . e(money($priceAll)) . '</span>'
+        . ($isHourly ? '' : ' <span class="muted">за ' . $nightsStay . ' ноч.</span>') . '</p>'
+        . ((int)$extraQuote['count'] > 0
+            ? '<p class="muted">В т.ч. доп. места: ' . (int)$extraQuote['count'] . ' × ' . e(money((float)$extraQuote['price']))
+                . ' × ' . $nightsStay . ' = ' . e(money((float)$extraQuote['amount'])) . '</p>'
+            : '')
         . '<label>Имя<input name="name" required maxlength="120" autocomplete="name"></label>'
         . '<label>Телефон<input name="phone" required maxlength="32" autocomplete="tel"></label>'
         . '<label>E-mail<input type="email" name="email" required maxlength="120" autocomplete="email"></label>'
+        . implode('', array_map(
+            static fn(int $i): string => '<label>ФИО гостя ' . $i . '<input name="guest_name[]" required maxlength="160"></label>',
+            range(1, max(1, (int)$guests))
+        ))
         . '<button class="btn" type="submit">Забронировать этот номер</button>'
         . '</form>';
 
@@ -413,10 +434,20 @@ function embed_book_submit(): void
     $phone = mb_substr(post('phone'), 0, 32);
     $email = mb_substr(post('email'), 0, 120);
     $rv = embed_visit();
+    // ФИО каждого гостя: ребёнок — такое же полноценное место.
+    $guestNames = array_values(array_filter(array_map(
+        static fn($v): string => mb_substr(trim((string)$v), 0, 160),
+        (array)($_POST['guest_name'] ?? [])
+    ), static fn(string $v): bool => $v !== ''));
 
     if (!$dateIn || $name === '' || $phone === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         embed_shell('Проверьте данные',
             '<div class="flash">Заполните даты, имя, телефон и корректный e-mail — на него придёт подтверждение.</div>');
+        return;
+    }
+    if (count($guestNames) < $guests) {
+        embed_shell('Проверьте данные',
+            '<div class="flash">Укажите ФИО каждого гостя — для ' . $guests . ' гостей нужно ' . $guests . ' имён.</div>');
         return;
     }
 
@@ -480,6 +511,7 @@ function embed_book_submit(): void
         'time_from'  => $timeFrom,
         'time_to'    => $timeTo,
         'adults'     => $guests,
+        'guest_names' => array_slice($guestNames, 0, max(1, $guests)),
         'guest_id'   => $guestId,
         'status'     => 'PENDING',
         'source'     => 'SITE',

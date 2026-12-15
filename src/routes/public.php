@@ -32,6 +32,13 @@ function public_booking_page(): void
             $type['amenities'] = (string)($row['amenities'] ?? '');
             $type['amenity_list'] = amenities_for_type((int)$type['room_type_id']);
             $type['photo'] = '/assets/room-' . ((int)$type['room_type_id'] % 6) . '.jpg';
+            $nights = nights_between($dateIn, $dateOut);
+            $type['extra_price'] = (float)($row['extra_price'] ?? 0);
+            $type['extra_quote'] = stay_extra($row ?: [], $guests, $nights);
+            $type['price_quote'] = [
+                'accommodation' => (float)$type['price_total'],
+                'total'         => round((float)$type['price_total'] + (float)$type['extra_quote']['amount'], 2),
+            ];
         }
         unset($type);
     }
@@ -72,6 +79,11 @@ function public_booking_submit(): void
     $name = mb_substr(post('name'), 0, 160);
     $phone = mb_substr(post('phone'), 0, 32);
     $email = mb_substr(post('email'), 0, 120);
+    // ФИО каждого гостя: ребёнок — такое же полноценное место, отдельной категории нет.
+    $guestNames = array_values(array_filter(array_map(
+        static fn($v): string => mb_substr(trim((string)$v), 0, 160),
+        (array)($_POST['guest_name'] ?? [])
+    ), static fn(string $v): bool => $v !== ''));
 
     if (!$dateIn || !$dateOut || $dateOut <= $dateIn || $typeId <= 0 || $name === '' || $phone === ''
         || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -81,6 +93,17 @@ function public_booking_submit(): void
     if (nights_between($dateIn, $dateOut) > 60) {
         flash('error', 'Слишком длинный период — свяжитесь с нами напрямую.');
         redirect('/book');
+    }
+    if (count($guestNames) < $adults) {
+        flash('error', 'Укажите ФИО каждого гостя — для ' . $adults . ' гостей нужно ' . $adults . ' имён.');
+        redirect('/book?in=' . urlencode((string)$dateIn) . '&out=' . urlencode((string)$dateOut) . '&guests=' . $adults);
+    }
+
+    $typeRow = room_type_get($typeId);
+    $places = room_type_places($typeRow ?? []);
+    if ($adults + $children > $places['guests']) {
+        flash('error', 'В этой категории максимум ' . $places['guests'] . ' гостей (основных ' . $places['main'] . ', дополнительных ' . $places['extra'] . ').');
+        redirect('/book?in=' . urlencode((string)$dateIn) . '&out=' . urlencode((string)$dateOut));
     }
 
     $free = free_rooms_for_type($typeId, $dateIn, $dateOut);
@@ -109,6 +132,7 @@ function public_booking_submit(): void
         'date_out' => $dateOut,
         'adults' => $adults,
         'children' => $children,
+        'guest_names' => array_slice($guestNames, 0, max(1, $adults)),
         'promo_code' => post('promo_code'),
         'guest_id' => $guestId,
         'status' => 'PENDING',

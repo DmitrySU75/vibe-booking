@@ -278,6 +278,8 @@ try {
         }
         $capExtra = max(0, $maxGuests - $capAdults);
         $capChildren = max(0, most_common($catStats[$ext]['children'] ?? []));
+        // Цена доп. места — отдельное свойство LitePMS, у нас фиксированная цена категории.
+        $extraPrice = max(0, most_common($catStats[$ext]['add_price'] ?? []));
 
         $priceList = $catStats[$ext]['prices'] ?? [];
         $basePrice = $priceList ? most_common($priceList) : 0;
@@ -316,15 +318,15 @@ try {
         if ($localId > 0) {
             $catPlan['upd']++;
             if ($apply) {
-                $pdo->prepare('UPDATE room_types SET name = ?, code = ?, capacity_adults = ?, capacity_children = ?, capacity_extra = ?, base_price = ?, description = ? WHERE id = ?')
-                    ->execute([$name, $ext, $capAdults, $capChildren, $capExtra, $basePrice, $descr !== '' ? $descr : null, $localId]);
+                $pdo->prepare('UPDATE room_types SET name = ?, code = ?, capacity_adults = ?, capacity_children = ?, capacity_extra = ?, base_price = ?, extra_price = ?, description = ? WHERE id = ?')
+                    ->execute([$name, $ext, $capAdults, $capChildren, $capExtra, $basePrice, $extraPrice, $descr !== '' ? $descr : null, $localId]);
             }
         } else {
             $catPlan['new']++;
             if ($apply && $profileId > 0) {
-                $pdo->prepare('INSERT INTO room_types (object_id, name, code, capacity_adults, capacity_children, capacity_extra, base_price, description, active)
-                    VALUES (?,?,?,?,?,?,?,?,1)')
-                    ->execute([$profileId, $name, $ext, $capAdults, $capChildren, $capExtra, $basePrice, $descr !== '' ? $descr : null]);
+                $pdo->prepare('INSERT INTO room_types (object_id, name, code, capacity_adults, capacity_children, capacity_extra, base_price, extra_price, description, active)
+                    VALUES (?,?,?,?,?,?,?,?,?,1)')
+                    ->execute([$profileId, $name, $ext, $capAdults, $capChildren, $capExtra, $basePrice, $extraPrice, $descr !== '' ? $descr : null]);
                 $localId = (int)$pdo->lastInsertId();
                 import_map_save('litepms', 'category', $ext, $localId);
             }

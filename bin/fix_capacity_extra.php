@@ -58,3 +58,26 @@ foreach ($rows as $row) {
 
 echo PHP_EOL . ($apply ? 'Изменено категорий: ' : 'К изменению категорий: ') . $changed
     . ', без изменений: ' . $skipped . PHP_EOL;
+
+// Цена доп. места: импорт раньше писал её только в описание («Доп. место: 1 500 ₽/сутки»).
+// Переносим в отдельное поле, откуда её берёт расчёт брони.
+$priceRows = $pdo->query("SELECT id, name, description FROM room_types
+    WHERE COALESCE(extra_price, 0) <= 0 AND description LIKE '%Доп. место%'")->fetchAll();
+$priceChanged = 0;
+$priceUpdate = $pdo->prepare('UPDATE room_types SET extra_price = ? WHERE id = ?');
+foreach ($priceRows as $row) {
+    if (!preg_match('/Доп\.\s*место:\s*([\d\s.,]+)\s*₽/u', (string)$row['description'], $m)) {
+        echo sprintf('#%d «%s»: цену доп. места в описании не разобрать' . PHP_EOL, $row['id'], $row['name']);
+        continue;
+    }
+    $num = (float)str_replace([' ', "\u{00A0}", ','], ['', '', '.'], trim($m[1]));
+    if ($num <= 0) {
+        continue;
+    }
+    echo sprintf('#%d «%s»: доп. место %s ₽/сутки' . PHP_EOL, $row['id'], $row['name'], number_format($num, 0, '.', ' '));
+    if ($apply) {
+        $priceUpdate->execute([$num, (int)$row['id']]);
+    }
+    $priceChanged++;
+}
+echo ($apply ? 'Заполнено цен доп. места: ' : 'К заполнению цен доп. места: ') . $priceChanged . PHP_EOL;
