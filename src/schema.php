@@ -23,7 +23,7 @@ return [
         capacity_adults TINYINT UNSIGNED NOT NULL DEFAULT 2,
         capacity_children TINYINT UNSIGNED NOT NULL DEFAULT 0,
         base_price DECIMAL(12,2) NOT NULL DEFAULT 0,
-        weekend_pct DECIMAL(5,2) NOT NULL DEFAULT 0,
+        weekend_pct DECIMAL(8,4) NOT NULL DEFAULT 0,
         min_stay TINYINT UNSIGNED NOT NULL DEFAULT 1,
         prepay_required TINYINT(1) NOT NULL DEFAULT 0,
         prepay_type VARCHAR(8) NOT NULL DEFAULT 'PERCENT',

@@ -522,6 +522,15 @@ function db_upgrade(PDO $pdo): void
         }
     }
 
+    // Наценка выходных хранится с четырьмя знаками: двух не хватает, чтобы
+    // цена выходного дня совпадала с тарифом до копейки (5200 * 5.77% = 5500.04).
+    if (db_is_mysql()) {
+        try {
+            $pdo->exec('ALTER TABLE room_types MODIFY weekend_pct DECIMAL(8,4) NOT NULL DEFAULT 0');
+        } catch (Throwable $e) {
+            app_log('upgrade weekend_pct failed', ['error' => $e->getMessage()]);
+        }
+    }
 }
 
 /**

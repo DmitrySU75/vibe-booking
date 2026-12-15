@@ -478,7 +478,7 @@ try {
         // Выходные в нашей системе задаются наценкой в процентах к будням.
         $weekendPct = 0.0;
         if ($tariff['fri'] > 0 && $tariff['sat'] > 0 && abs($tariff['fri'] - $tariff['sat']) < 0.01) {
-            $weekendPct = round(($tariff['fri'] / $base - 1) * 100, 2);
+            $weekendPct = round(($tariff['fri'] / $base - 1) * 100, 4);
         }
         if ($weekendPct < 0) {
             $weekendPct = 0.0;
