@@ -50,42 +50,61 @@
         return el.value;
     }
 
+    function fieldKey(el) {
+        return el.name + (el.type === 'radio' || el.type === 'checkbox' ? ':' + el.value : '');
+    }
+
+    function trackable(el) {
+        return !!el.name
+            && el.type !== 'hidden'
+            && el.type !== 'password'
+            && !el.readOnly
+            && !el.disabled
+            && !el.hasAttribute('data-scope')
+            && !el.hasAttribute('data-autosubmit');
+    }
+
     function formSnapshot(form) {
         var map = new Map();
         form.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (el) {
-            if (el.type === 'hidden' || el.hasAttribute('data-scope') || el.hasAttribute('data-autosubmit')) {
+            if (!trackable(el)) {
                 return;
             }
-            var key = el.name + (el.type === 'radio' || el.type === 'checkbox' ? ':' + el.value : '');
-            map.set(key, fieldValue(el));
+            map.set(fieldKey(el), fieldValue(el));
         });
         return map;
     }
 
     var trackedForms = [];
     document.querySelectorAll('form.stack').forEach(function (form) {
-        var state = { form: form, initial: formSnapshot(form), dirty: false };
+        var state = { form: form, initial: formSnapshot(form), touched: new Set(), dirty: false };
         function recompute() {
             var now = formSnapshot(form);
             state.dirty = false;
-            now.forEach(function (val, key) {
-                if (state.initial.get(key) !== val) {
+            // Считаем правкой только то, что сотрудник изменил сам: значения,
+            // переставленные скриптом (каскад локация → направление, автоцены),
+            // предупреждение не вызывают.
+            state.touched.forEach(function (key) {
+                if (state.initial.get(key) !== now.get(key)) {
                     state.dirty = true;
                 }
             });
         }
         form.addEventListener('input', function (event) {
-            if (event.isTrusted) {
+            if (event.isTrusted && trackable(event.target)) {
+                state.touched.add(fieldKey(event.target));
                 recompute();
             }
         });
         form.addEventListener('change', function (event) {
-            if (event.isTrusted) {
+            if (event.isTrusted && trackable(event.target)) {
+                state.touched.add(fieldKey(event.target));
                 recompute();
             }
         });
         form.addEventListener('submit', function () {
             state.dirty = false;
+            state.touched.clear();
         });
         trackedForms.push(state);
     });
@@ -95,6 +114,7 @@
         trackedForms.forEach(function (s) {
             if (s.form === form) {
                 s.dirty = false;
+                s.touched.clear();
             }
         });
     };
