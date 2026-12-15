@@ -59,7 +59,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                 <td class="mono"><?= e($t['code']) ?></td>
                 <td><?= (int)$t['capacity_adults'] ?>+<?= (int)$t['capacity_children'] ?></td>
                 <td><?= e(money((float)$t['base_price'])) ?></td>
-                <td><?= (float)$t['weekend_pct'] ?>%</td>
+                <td><?= e(money((float)($t['weekend_price'] ?? 0))) ?></td>
                 <td><?= (int)($counts[(int)$t['id']] ?? 0) ?></td>
                 <td>
                     <?php if (can('rooms.edit')): ?>
@@ -84,7 +84,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                             <input type="hidden" name="code" value="<?= e($t['code']) ?>">
                             <label>Название<input name="name" value="<?= e($t['name']) ?>" required maxlength="120"></label>
                             <label>База, ₽<input name="base_price" value="<?= e((string)(float)$t['base_price']) ?>"></label>
-                            <label>Выходные, %<input name="weekend_pct" value="<?= e((string)(float)$t['weekend_pct']) ?>"></label>
+                            <label>Выходные, ₽<input name="weekend_price" value="<?= e((string)(float)($t['weekend_price'] ?? 0)) ?>"></label>
                             <label>Мин. ночей<input name="min_stay" value="<?= (int)$t['min_stay'] ?>"></label>
                             <label>Обязательна предоплата
                                 <select name="prepay_required">
@@ -135,7 +135,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                         </select>
                     </label>
                     <label>База, ₽/ночь<input name="base_price" value="0"></label>
-                    <label>Выходные, %<input name="weekend_pct" value="0"></label>
+                    <label>Выходные, ₽<input name="weekend_price" value="0"></label>
                     <label>Мин. ночей<input name="min_stay" value="1"></label>
                     <label>Взрослых<input name="capacity_adults" value="2"></label>
                     <label>Детей<input name="capacity_children" value="0"></label>

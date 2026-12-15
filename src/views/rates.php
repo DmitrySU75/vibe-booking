@@ -40,7 +40,7 @@
                                 <td><b><?= e($t['name']) ?></b></td>
                                 <td class="mono"><?= e($t['code']) ?></td>
                                 <td><?= e(money((float)$t['base_price'])) ?></td>
-                                <td><?= (float)$t['weekend_pct'] ?>%</td>
+                                <td><?= e(money((float)($t['weekend_price'] ?? 0))) ?></td>
                                 <td><?= (int)$t['min_stay'] ?></td>
                             </tr>
                         <?php endforeach; ?>

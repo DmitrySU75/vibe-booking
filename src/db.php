@@ -375,6 +375,7 @@ function db_upgrade(PDO $pdo): void
             'prepay_required' => "TINYINT(1) NOT NULL DEFAULT 0",
             'prepay_type'     => "VARCHAR(8) NOT NULL DEFAULT 'PERCENT'",
             'prepay_value'    => "DECIMAL(12,2) NOT NULL DEFAULT 30",
+            'weekend_price'   => "DECIMAL(12,2) NOT NULL DEFAULT 0",
         ],
         'bookings' => [
             'kind'            => "VARCHAR(8) NOT NULL DEFAULT 'NIGHT'",
@@ -455,6 +456,7 @@ function db_upgrade(PDO $pdo): void
             'prepay_required' => 'INTEGER NOT NULL DEFAULT 0',
             'prepay_type'     => "TEXT NOT NULL DEFAULT 'PERCENT'",
             'prepay_value'    => 'NUMERIC NOT NULL DEFAULT 30',
+            'weekend_price'   => 'NUMERIC NOT NULL DEFAULT 0',
         ],
         'bookings' => [
             'kind'            => "TEXT NOT NULL DEFAULT 'NIGHT'",
@@ -522,13 +524,17 @@ function db_upgrade(PDO $pdo): void
         }
     }
 
-    // Наценка выходных хранится с четырьмя знаками: двух не хватает, чтобы
-    // цена выходного дня совпадала с тарифом до копейки (5200 * 5.77% = 5500.04).
-    if (db_is_mysql()) {
+    // Выходные раньше задавались наценкой в процентах. Проценты теряли копейки
+    // (5200 + 5.77% = 5500.04), поэтому цена стала абсолютной: переносим старые
+    // значения один раз и обнуляем процент, чтобы миграция была безопасна к повтору.
+    $typeColumns = db_table_columns($pdo, 'room_types');
+    if ($typeColumns && in_array('weekend_pct', $typeColumns, true) && in_array('weekend_price', $typeColumns, true)) {
         try {
-            $pdo->exec('ALTER TABLE room_types MODIFY weekend_pct DECIMAL(8,4) NOT NULL DEFAULT 0');
+            $pdo->exec('UPDATE room_types SET weekend_price = ROUND(base_price * (1 + weekend_pct / 100), 2)
+                WHERE weekend_pct > 0 AND weekend_price = 0');
+            $pdo->exec('UPDATE room_types SET weekend_pct = 0 WHERE weekend_pct <> 0');
         } catch (Throwable $e) {
-            app_log('upgrade weekend_pct failed', ['error' => $e->getMessage()]);
+            app_log('upgrade weekend price failed', ['error' => $e->getMessage()]);
         }
     }
 }
@@ -607,14 +613,15 @@ function db_seed(PDO $pdo): void
             ['Апартаменты', 'APT', 3, 2, 9600, 15, 2, 'Wi-Fi, кухня, стиральная машина'],
         ];
 
-        $insType = $pdo->prepare('INSERT INTO room_types (object_id, name, code, capacity_adults, capacity_children, base_price, weekend_pct, min_stay, amenities, description, sort)
+        $insType = $pdo->prepare('INSERT INTO room_types (object_id, name, code, capacity_adults, capacity_children, base_price, weekend_price, min_stay, amenities, description, sort)
             VALUES (?,?,?,?,?,?,?,?,?,?,?)');
         $insRoom = $pdo->prepare('INSERT INTO rooms (room_type_id, name, floor, status, sort) VALUES (?,?,?,?,?)');
 
         $typeIds = [];
         $sort = 10;
         foreach ($types as $i => [$name, $code, $adults, $kids, $price, $pct, $minStay, $amenities]) {
-            $insType->execute([$objectId, $name, $code, $adults, $kids, $price, $pct, $minStay, $amenities,
+            $weekendPrice = round($price * (1 + $pct / 100), 2);
+            $insType->execute([$objectId, $name, $code, $adults, $kids, $price, $weekendPrice, $minStay, $amenities,
                 'Просторный номер категории «' . $name . '».', $sort]);
             $typeId = (int)$pdo->lastInsertId();
             $typeIds[$code] = $typeId;

@@ -351,7 +351,9 @@ function rates_for_stay(int $roomTypeId, string $dateIn, string $dateOut): array
     $periods = $stmt->fetchAll();
 
     $base = (float)$type['base_price'];
-    $weekendPct = (float)$type['weekend_pct'];
+    // Цена выходных — абсолютная. Так она совпадает с тарифом до копейки и не
+    // зависит от округления процентов.
+    $weekendPrice = (float)($type['weekend_price'] ?? 0);
     $result = [];
 
     foreach (date_range($dateIn, $dateOut) as $day) {
@@ -367,8 +369,8 @@ function rates_for_stay(int $roomTypeId, string $dateIn, string $dateOut): array
             // Выходные — ночи пятницы и субботы. Воскресная ночь считается
             // буднями: как в Lite PMS, где цена задана по каждому дню недели.
             $dow = (int)(new DateTimeImmutable($day))->format('N');
-            if (($dow === 5 || $dow === 6) && $weekendPct > 0) {
-                $price = round($price * (1 + $weekendPct / 100), 2);
+            if (($dow === 5 || $dow === 6) && $weekendPrice > 0) {
+                $price = $weekendPrice;
             }
         }
         $result[$day] = $price;

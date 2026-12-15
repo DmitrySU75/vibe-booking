@@ -503,22 +503,23 @@ try {
             $missingNames[] = $catName;
             continue;
         }
-        // Выходные в нашей системе задаются наценкой в процентах к будням.
-        $weekendPct = 0.0;
+        // Цена выходных — абсолютная, прямо из тарифа: проценты давали копейки.
+        $weekendPrice = 0.0;
         if ($tariff['fri'] > 0 && $tariff['sat'] > 0 && abs($tariff['fri'] - $tariff['sat']) < 0.01) {
-            $weekendPct = round(($tariff['fri'] / $base - 1) * 100, 4);
+            $weekendPrice = $tariff['fri'];
         }
-        if ($weekendPct < 0) {
-            $weekendPct = 0.0;
+        if ($weekendPrice <= $base) {
+            $weekendPrice = 0.0; // совпадает с буднями — отдельной цены нет
         }
         $rateStats['set']++;
-        say(sprintf('  %-42s будни %s ₽, выходные +%s%%, тариф «%s»%s',
+        say(sprintf('  %-42s будни %s ₽, выходные %s, тариф «%s»%s',
             mb_substr($catName, 0, 42), number_format($base, 0, '.', ' '),
-            rtrim(rtrim(number_format($weekendPct, 2, '.', ''), '0'), '.'), $tariff['title'],
+            $weekendPrice > 0 ? number_format($weekendPrice, 0, '.', ' ') . ' ₽' : 'как будни',
+            $tariff['title'],
             $tariff['active'] ? '' : ' (неактивен)'));
         if ($apply && $typeId > 0) {
-            $pdo->prepare('UPDATE room_types SET base_price = ?, weekend_pct = ?, min_stay = ? WHERE id = ?')
-                ->execute([$base, $weekendPct, max(1, $tariff['min_stay']), $typeId]);
+            $pdo->prepare('UPDATE room_types SET base_price = ?, weekend_price = ?, min_stay = ? WHERE id = ?')
+                ->execute([$base, $weekendPrice, max(1, $tariff['min_stay']), $typeId]);
         }
     }
     say('Тарифы: цена проставлена ' . $rateStats['set'] . ', без тарифа ' . $rateStats['missing']
