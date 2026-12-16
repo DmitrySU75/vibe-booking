@@ -259,6 +259,34 @@ function sort_move_row(string $entity, int $id, string $dir): bool
     return true;
 }
 
+/**
+ * Сортировка строк списка по выбранному столбцу: заголовки таблиц кликабельны.
+ * Без параметра сохраняется ручной порядок (поле sort), заданный стрелками/номером.
+ *
+ * @param array<string, callable|string> $map ключ столбца => поле строки или функция значения
+ */
+function sort_rows_by(array $rows, ?string $key, string $dir, array $map): array
+{
+    if ($key === null || $key === '' || !isset($map[$key])) {
+        return $rows;
+    }
+    $desc = $dir === 'desc';
+    $getter = $map[$key];
+    // Важно: is_callable('sort') истинно из-за встроенной функции sort(), поэтому
+    // вычисляемое значение определяем только по замыканию.
+    usort($rows, static function (array $a, array $b) use ($getter, $desc): int {
+        $va = $getter instanceof Closure ? $getter($a) : ($a[$getter] ?? '');
+        $vb = $getter instanceof Closure ? $getter($b) : ($b[$getter] ?? '');
+        if (is_numeric($va) && is_numeric($vb)) {
+            $cmp = (float)$va <=> (float)$vb;
+        } else {
+            $cmp = strnatcasecmp((string)$va, (string)$vb);
+        }
+        return $desc ? -$cmp : $cmp;
+    });
+    return $rows;
+}
+
 function room_type_get(int $id): ?array
 {
     $stmt = db()->prepare('SELECT * FROM room_types WHERE id = ?');

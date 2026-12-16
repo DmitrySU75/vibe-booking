@@ -21,7 +21,7 @@
 <section class="card">
     <h2>Подключить каналы</h2>
     <p class="muted small">Добавляет в список каналы, с которыми работает система бронирования:
-        Суточно.ру, Островок, Kurortix / МирТурбаз, Яндекс Путешествия, Bronevik, Ozon Travel, M-Bron.
+        Суточно.ру, Островок, Kurortix / МирТурбаз, Яндекс Путешествия, Bronevik, Ozon Travel.
         Уже добавленные каналы и их настройки не меняются.</p>
     <form method="post" action="/channels/seed" class="inline">
         <?= csrf_field() ?>
@@ -57,7 +57,7 @@
                 <?= e(!empty($c['rooms_synced_at']) ? date('d.m.Y H:i', strtotime((string)$c['rooms_synced_at'])) : '—') ?>
             </p>
         </div>
-        <?php if (can('channels.manage')): ?>
+        <?php if (can('channels.manage') && $c['kind'] === 'OTA'): ?>
         <div class="inline">
             <?php foreach (['rooms' => 'Обновить номера', 'rates' => 'Обновить тарифы', 'availability' => 'Обновить цены и доступность'] as $act => $label): ?>
                 <form method="post" action="/channels/refresh" class="inline">
@@ -108,6 +108,7 @@
                 <button class="btn btn-sm" type="submit">Сохранить подключение</button>
             </form>
 
+            <?php if ($c['kind'] === 'OTA'): ?>
             <form class="stack box" method="post" action="/channels/settings">
                 <?= csrf_field() ?>
                 <input type="hidden" name="id" value="<?= $chId ?>">
@@ -134,6 +135,14 @@
                     <input name="markup_percent" value="<?= e((string)(float)($c['markup_percent'] ?? 0)) ?>" maxlength="8"></label>
                 <button class="btn btn-sm" type="submit">Сохранить настройки</button>
             </form>
+            <?php else: ?>
+            <div class="box">
+                <b>Системный канал</b>
+                <p class="muted small">«<?= e((string)$c['name']) ?>» — внутренний источник броней.
+                    Обмен по API, ID объекта и ключ ему не нужны: брони этого канала создаются
+                    в самой системе (сайт или ручной ввод).</p>
+            </div>
+            <?php endif; ?>
         </div>
     </details>
     <?php endif; ?>
@@ -253,12 +262,20 @@
     </details>
 
     <?php if (can('channels.manage')): ?>
+    <?php if ($c['kind'] === 'OTA'): ?>
     <form method="post" action="/channels/key" class="inline" style="margin-top:8px"
           data-confirm="Выпустить новый ключ? Старый перестанет работать.">
         <?= csrf_field() ?>
         <input type="hidden" name="id" value="<?= $chId ?>">
         <button class="link" type="submit">Выпустить новый ключ канала</button>
     </form>
+    <form method="post" action="/channels/delete" class="inline" style="margin-top:8px;margin-left:16px"
+          data-confirm="Удалить канал? Сопоставления номеров и тарифов тоже удалятся.">
+        <?= csrf_field() ?>
+        <input type="hidden" name="id" value="<?= $chId ?>">
+        <button class="link danger" type="submit">Удалить канал</button>
+    </form>
+    <?php endif; ?>
     <?php endif; ?>
 </section>
 <?php endforeach; ?>

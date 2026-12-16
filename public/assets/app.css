@@ -525,6 +525,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; widt
 }
 .amenity-option {
     display: flex;
+    flex-direction: row;
     align-items: center;
     gap: 7px;
     padding: 6px 8px;
@@ -582,7 +583,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; widt
 }
 .filters { align-items: flex-end; flex-wrap: wrap; }
 .filters .tabs { margin-bottom: 1px; }
-.check { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+.check { display: flex; flex-direction: row; align-items: center; gap: 6px; font-weight: 400; width: auto; }
 
 /* Компактные группы чекбоксов: дни недели, услуги, флаги */
 .checks {
@@ -594,6 +595,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; widt
 .checks .checkline,
 .checkline {
     display: inline-flex;
+    flex-direction: row;
     align-items: center;
     gap: 5px;
     font-weight: 400;
@@ -609,6 +611,7 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12px; widt
 .checkbox-grid .check,
 .checkbox-grid label {
     display: flex;
+    flex-direction: row;
     align-items: center;
     gap: 6px;
     font-weight: 400;
@@ -724,10 +727,12 @@ input[type="radio"] {
 label:has(> input[type="checkbox"]):not(.rpc-cell),
 label:has(> input[type="radio"]):not(.rpc-cell) {
     display: inline-flex;
+    flex-direction: row;
     align-items: flex-start;
     gap: 8px;
     font-weight: 400;
     line-height: 1.35;
+    width: auto;
 }
 label:has(> input[type="checkbox"]) > input,
 label:has(> input[type="radio"]) > input {
@@ -740,4 +745,16 @@ label:has(> input[type="radio"]) > input {
 
 .sort-arrow { border: 0; background: none; padding: 0 2px; color: var(--accent, #2a6df4); cursor: pointer; font-size: 13px; line-height: 1; }
 .sort-arrow:hover { text-decoration: none; opacity: .7; }
+th.sort-th a { color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+th.sort-th a:hover { color: var(--accent, #2a6df4); }
+th.sort-th .sort-mark { font-size: 11px; opacity: .55; }
+th.sort-th a:hover .sort-mark { opacity: 1; }
+label.inline {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    font-weight: 400;
+    width: auto;
+}
 form.inline { display: inline; }

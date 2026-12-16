@@ -762,6 +762,12 @@ function dispatch(string $method, string $path): void
         action_channel_refresh();
         return;
     }
+    if ($path === '/channels/delete' && $method === 'POST') {
+        require_perm('channels.manage');
+        csrf_check();
+        action_channel_delete();
+        return;
+    }
     if ($path === '/settings' && $method === 'GET') {
         require_perm('settings.manage');
         page_settings_scope();

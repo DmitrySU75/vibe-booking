@@ -26,6 +26,17 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
     </fieldset>
     <?php
 };
+
+// Заголовок столбца с сортировкой: клик сортирует по этому столбцу, повторный — в обратном порядке.
+$locQuery = (int)($locationSel ?? 0) > 0 ? '&location=' . (int)$locationSel : '';
+$sortTh = static function (string $label, string $key, string $prefix, string $current, string $dir, string $locQuery): void {
+    $isCurrent = $current === $key;
+    $nextDir = $isCurrent && $dir === 'asc' ? 'desc' : 'asc';
+    $arrow = $isCurrent ? ($dir === 'asc' ? '↑' : '↓') : '↕';
+    $href = '/rooms?' . $prefix . 'sort=' . urlencode($key) . '&' . $prefix . 'dir=' . $nextDir . $locQuery;
+    echo '<th class="sort-th"><a href="' . e($href) . '" title="Сортировать по столбцу">'
+        . e($label) . ' <span class="sort-mark">' . $arrow . '</span></a></th>';
+};
 ?>
 <header class="topbar">
     <div>
@@ -48,23 +59,22 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
 <section class="card">
     <h2>Категории и цены</h2>
     <table class="tbl">
-        <thead><tr><th>№</th><th>Категория</th><th>Код</th><th>Места (осн.+доп.)</th><th>Детских</th><th>База, ₽/ночь</th><th>Выходные</th><th>Доп. место, ₽/сутки</th><th>Номеров</th><th></th></tr></thead>
+        <thead><tr>
+            <?php $sortTh('№', 'num', 'c', $typeSort ?? '', $typeDir ?? 'asc', $locQuery); ?>
+            <?php $sortTh('Категория', 'name', 'c', $typeSort ?? '', $typeDir ?? 'asc', $locQuery); ?>
+            <?php $sortTh('Код', 'code', 'c', $typeSort ?? '', $typeDir ?? 'asc', $locQuery); ?>
+            <?php $sortTh('Места (осн.+доп.)', 'capacity', 'c', $typeSort ?? '', $typeDir ?? 'asc', $locQuery); ?>
+            <th>Детских</th>
+            <?php $sortTh('База, ₽/ночь', 'base', 'c', $typeSort ?? '', $typeDir ?? 'asc', $locQuery); ?>
+            <?php $sortTh('Выходные', 'weekend', 'c', $typeSort ?? '', $typeDir ?? 'asc', $locQuery); ?>
+            <?php $sortTh('Доп. место, ₽/сутки', 'extra', 'c', $typeSort ?? '', $typeDir ?? 'asc', $locQuery); ?>
+            <?php $sortTh('Номеров', 'rooms', 'c', $typeSort ?? '', $typeDir ?? 'asc', $locQuery); ?>
+            <th></th>
+        </tr></thead>
         <tbody>
         <?php foreach ($types as $pos => $t): ?>
             <tr>
-                <td class="mono nowrap">
-                    <?= (int)$t['sort'] ?>
-                    <?php if (can('rooms.edit')): ?>
-                        <?php foreach (['up' => '↑', 'down' => '↓'] as $dir => $arrow): ?>
-                            <form method="post" action="/rooms/type-move" class="inline">
-                                <?= csrf_field() ?>
-                                <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
-                                <input type="hidden" name="dir" value="<?= $dir ?>">
-                                <button class="sort-arrow" type="submit" title="<?= $dir === 'up' ? 'Выше' : 'Ниже' ?>"><?= $arrow ?></button>
-                            </form>
-                        <?php endforeach; ?>
-                    <?php endif; ?>
-                </td>
+                <td class="mono nowrap"><?= (int)$t['sort'] ?></td>
                 <td>
                     <b><?= e($t['name']) ?></b>
                     <?= amenities_badges_html($amenityBadges[(int)$t['id']] ?? []) ?>
@@ -191,23 +201,21 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
     <section class="card">
         <h2>Номера</h2>
         <table class="tbl">
-            <thead><tr><th>№</th><th>Номер</th><th>Категория</th><th>Локация</th><th>Направление</th><th>Этаж</th><th>Корпус</th><th>Статус</th><th></th></tr></thead>
+            <thead><tr>
+                <?php $sortTh('№', 'num', 'r', $roomSort ?? '', $roomDir ?? 'asc', $locQuery); ?>
+                <?php $sortTh('Номер', 'name', 'r', $roomSort ?? '', $roomDir ?? 'asc', $locQuery); ?>
+                <?php $sortTh('Категория', 'type', 'r', $roomSort ?? '', $roomDir ?? 'asc', $locQuery); ?>
+                <th>Локация</th>
+                <th>Направление</th>
+                <?php $sortTh('Этаж', 'floor', 'r', $roomSort ?? '', $roomDir ?? 'asc', $locQuery); ?>
+                <th>Корпус</th>
+                <?php $sortTh('Статус', 'status', 'r', $roomSort ?? '', $roomDir ?? 'asc', $locQuery); ?>
+                <th></th>
+            </tr></thead>
             <tbody>
             <?php foreach ($rooms as $r): ?>
                 <tr>
-                    <td class="mono nowrap">
-                        <?= (int)$r['sort'] ?>
-                        <?php if (can('rooms.edit')): ?>
-                            <?php foreach (['up' => '↑', 'down' => '↓'] as $dir => $arrow): ?>
-                                <form method="post" action="/rooms/move" class="inline">
-                                    <?= csrf_field() ?>
-                                    <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
-                                    <input type="hidden" name="dir" value="<?= $dir ?>">
-                                    <button class="sort-arrow" type="submit" title="<?= $dir === 'up' ? 'Выше' : 'Ниже' ?>"><?= $arrow ?></button>
-                                </form>
-                            <?php endforeach; ?>
-                        <?php endif; ?>
-                    </td>
+                    <td class="mono nowrap"><?= (int)$r['sort'] ?></td>
                     <td><b><?= e($r['name']) ?></b></td>
                     <td><?= e($r['type_name']) ?></td>
                     <td><?= e($r['location_name'] ?? '—') ?></td>

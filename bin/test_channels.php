@@ -51,18 +51,18 @@ foreach (['channel_rooms', 'channel_rates', 'channel_sync_log', 'sync_outbox',
 
 // 1. Справочник каналов.
 $catalog = channel_catalog();
-check('в справочнике 7 каналов', count($catalog) === 7, (string)count($catalog));
-foreach (['SUTOCHNO', 'OSTROVOK', 'KURORTIX', 'YANDEX', 'BRONEVIK', 'OZON', 'MBRON'] as $code) {
+check('в справочнике 6 каналов', count($catalog) === 6, (string)count($catalog));
+foreach (['SUTOCHNO', 'OSTROVOK', 'KURORTIX', 'YANDEX', 'BRONEVIK', 'OZON'] as $code) {
     check('есть канал ' . $code, isset($catalog[$code]));
 }
 
 // 2. Добавление справочника.
 $pdo->exec("INSERT INTO locations (name) VALUES ('Парк-отель')");
 $locId = (int)$pdo->lastInsertId();
-check('добавлено 7 каналов', channel_seed_catalog($locId) === 7);
+check('добавлено 6 каналов', channel_seed_catalog($locId) === 6);
 check('повторный запуск ничего не добавляет', channel_seed_catalog($locId) === 0);
 $channels = channels_all();
-check('каналов в базе 7', count($channels) === 7, (string)count($channels));
+check('каналов в базе 6', count($channels) === 6, (string)count($channels));
 check('канал привязан к локации', (int)($channels[0]['location_id'] ?? 0) === $locId);
 $channel = channel_by_code('OSTROVOK');
 check('канал читается по коду', is_array($channel) && $channel['name'] === 'Островок');
@@ -177,6 +177,28 @@ channel_room_delete($roomId);
 channel_rate_delete($rateId);
 check('сопоставление номера удалено', channel_rooms_all($chId) === []);
 check('сопоставление тарифа удалено', channel_rates_all($chId) === []);
+
+// 10. Удаление каналов.
+$pdo->prepare("INSERT INTO channels (code, name, kind, enabled) VALUES ('SITE', 'Собственный сайт', 'SITE', 1)")
+    ->execute();
+$site = channel_by_code('SITE');
+check('системный канал «Собственный сайт» есть в базе', is_array($site));
+$res = channel_delete((int)$site['id']);
+check('системный канал удалить нельзя', $res['ok'] === false, $res['message']);
+
+$pdo->prepare('INSERT INTO bookings (code, object_id, room_id, room_type_id, date_in, date_out,
+    status, source, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    ->execute(['T' . bin2hex(random_bytes(3)), $objectId, 1, $typeId, '2027-02-01', '2027-02-03',
+        'CONFIRMED', 'OSTROVOK', date('Y-m-d H:i:s')]);
+$pdo->prepare('UPDATE bookings SET channel_id = ? WHERE code LIKE ?')
+    ->execute([$chId, 'T%']);
+$res = channel_delete($chId);
+check('канал с бронями удалить нельзя', $res['ok'] === false, $res['message']);
+
+$pdo->prepare('DELETE FROM bookings WHERE channel_id = ?')->execute([$chId]);
+$res = channel_delete($chId);
+check('неиспользуемый канал удаляется', $res['ok'] === true, $res['message']);
+check('канала больше нет', channel_by_code('OSTROVOK') === null);
 
 echo $fail === 0 ? "\nВсе проверки пройдены.\n" : "\nПровалено проверок: $fail\n";
 exit($fail === 0 ? 0 : 1);

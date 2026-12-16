@@ -445,6 +445,29 @@ function page_rooms(): void
         $counts[(int)$r['room_type_id']] = ($counts[(int)$r['room_type_id']] ?? 0) + 1;
     }
 
+    // Сортировка списков кликом по заголовку столбца; без параметра — ручной порядок.
+    $typeSort = q('csort') !== '' ? q('csort') : null;
+    $typeDir = q('cdir') === 'desc' ? 'desc' : 'asc';
+    $types = sort_rows_by($types, $typeSort, $typeDir, [
+        'num'       => 'sort',
+        'name'      => 'name',
+        'code'      => 'code',
+        'capacity'  => 'capacity_adults',
+        'base'      => 'base_price',
+        'weekend'   => 'weekend_price',
+        'extra'     => 'extra_price',
+        'rooms'     => static fn(array $t): int => (int)($counts[(int)$t['id']] ?? 0),
+    ]);
+    $roomSort = q('rsort') !== '' ? q('rsort') : null;
+    $roomDir = q('rdir') === 'desc' ? 'desc' : 'asc';
+    $rooms = sort_rows_by($rooms, $roomSort, $roomDir, [
+        'num'    => 'sort',
+        'name'   => 'name',
+        'type'   => 'type_name',
+        'floor'  => 'floor',
+        'status' => 'status',
+    ]);
+
     $rules = db()->query('SELECT hr.*, r.name AS room_name, t.name AS type_name
         FROM hourly_rules hr
         LEFT JOIN rooms r ON r.id = hr.room_id
@@ -484,6 +507,10 @@ function page_rooms(): void
             }, []),
         'locations' => locations_all(),
         'directions' => directions_all(),
+        'typeSort' => $typeSort,
+        'typeDir' => $typeDir,
+        'roomSort' => $roomSort,
+        'roomDir' => $roomDir,
     ]);
 }
 

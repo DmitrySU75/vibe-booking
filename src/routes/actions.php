@@ -1375,6 +1375,15 @@ function action_channel_refresh(): void
     redirect('/channels#ch' . $id);
 }
 
+/** Удаление неиспользуемого канала продаж. */
+function action_channel_delete(): void
+{
+    $id = post_int('id');
+    $res = channel_delete($id);
+    flash($res['ok'] ? 'success' : 'error', $res['message']);
+    redirect('/channels');
+}
+
 function action_settings_save(): void
 {
     if (post('section') === 'payment_module') {

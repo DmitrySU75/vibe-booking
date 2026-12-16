@@ -40,11 +40,6 @@ function channel_catalog(): array
             'kind' => 'OTA',
             'notes' => 'Обязателен режим «календарь цен (новый)». Ключ из кабинета Ozon Travel.',
         ],
-        'MBRON' => [
-            'name' => 'M-Bron',
-            'kind' => 'OTA',
-            'notes' => 'ID отеля и ключ API из кабинета M-Bron.',
-        ],
     ];
 }
 
@@ -94,6 +89,36 @@ function channel_settings_save(int $id, array $data): void
 }
 
 /** Строки загрузки номеров канала. */
+/**
+ * Удалить канал продаж.
+ * Системные каналы («Собственный сайт», «Ручной ввод») не удаляются, и канал
+ * с уже привязанными бронями тоже: иначе в истории пропадёт источник брони.
+ */
+function channel_delete(int $id): array
+{
+    $stmt = db()->prepare('SELECT * FROM channels WHERE id = ?');
+    $stmt->execute([$id]);
+    $channel = $stmt->fetch();
+    if (!$channel) {
+        return ['ok' => false, 'message' => 'Канал не найден.'];
+    }
+    if (in_array((string)$channel['kind'], ['SITE', 'MANUAL'], true)) {
+        return ['ok' => false, 'message' => 'Системный канал «' . $channel['name'] . '» удалить нельзя — его можно только выключить.'];
+    }
+    $check = db()->prepare('SELECT COUNT(*) FROM bookings WHERE channel_id = ?');
+    $check->execute([$id]);
+    $bookings = (int)$check->fetchColumn();
+    if ($bookings > 0) {
+        return ['ok' => false, 'message' => 'У канала есть брони (' . $bookings . ') — удалить нельзя. Выключите канал.'];
+    }
+    db()->prepare('DELETE FROM channel_rooms WHERE channel_id = ?')->execute([$id]);
+    db()->prepare('DELETE FROM channel_rates WHERE channel_id = ?')->execute([$id]);
+    db()->prepare('DELETE FROM sync_outbox WHERE channel_id = ?')->execute([$id]);
+    db()->prepare('DELETE FROM channels WHERE id = ?')->execute([$id]);
+    channel_log_add(null, 'delete', 'OK', 'Удалён канал ' . $channel['name']);
+    return ['ok' => true, 'message' => 'Канал «' . $channel['name'] . '» удалён.'];
+}
+
 function channel_rooms_all(int $channelId): array
 {
     $stmt = db()->prepare('SELECT cr.*, rt.name AS room_type_name, rt.base_price
