@@ -463,6 +463,18 @@ function dispatch(string $method, string $path): void
         action_room_save();
         return;
     }
+    if ($path === '/rooms/type-move' && $method === 'POST') {
+        require_perm('rooms.edit');
+        csrf_check();
+        action_room_type_move();
+        return;
+    }
+    if ($path === '/rooms/move' && $method === 'POST') {
+        require_perm('rooms.edit');
+        csrf_check();
+        action_room_move();
+        return;
+    }
 
     if ($path === '/rooms/housekeeping' && $method === 'POST') {
         require_perm('rooms.edit');

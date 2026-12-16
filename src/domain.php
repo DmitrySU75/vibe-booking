@@ -197,6 +197,68 @@ function room_types_all(bool $onlyActive = false): array
     return db()->query($sql)->fetchAll();
 }
 
+/**
+ * Подпись расположения номера: «этаж 3 · корпус А».
+ * Раньше этаж и корпус были одним полем, поэтому пустые части опускаем.
+ */
+function room_place_label(array $room): string
+{
+    $floor = trim((string)($room['floor'] ?? ''));
+    $building = trim((string)($room['building'] ?? ''));
+    $parts = [];
+    if ($floor !== '') {
+        $parts[] = 'этаж ' . $floor;
+    }
+    if ($building !== '') {
+        $parts[] = 'корпус ' . $building;
+    }
+    return implode(' · ', $parts);
+}
+
+/**
+ * Переместить строку списка выше или ниже соседа, перенумеровав порядок.
+ * Таблица и колонка группы — только из белого списка, чтобы имя таблицы
+ * не могло попасть в SQL из запроса.
+ */
+function sort_move_row(string $entity, int $id, string $dir): bool
+{
+    $map = [
+        'room_types' => ['table' => 'room_types', 'group' => 'object_id'],
+        'rooms'      => ['table' => 'rooms', 'group' => 'room_type_id'],
+    ];
+    if (!isset($map[$entity]) || $id <= 0 || !in_array($dir, ['up', 'down'], true)) {
+        return false;
+    }
+    $table = $map[$entity]['table'];
+    $group = $map[$entity]['group'];
+
+    $row = db()->prepare("SELECT id, $group AS grp FROM $table WHERE id = ?");
+    $row->execute([$id]);
+    $item = $row->fetch();
+    if (!$item) {
+        return false;
+    }
+
+    $stmt = db()->prepare("SELECT id FROM $table WHERE $group = ? ORDER BY sort, id");
+    $stmt->execute([(int)$item['grp']]);
+    $ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    $index = array_search($id, $ids, true);
+    if ($index === false) {
+        return false;
+    }
+    $target = $dir === 'up' ? $index - 1 : $index + 1;
+    if ($target < 0 || $target >= count($ids)) {
+        return false;
+    }
+
+    [$ids[$index], $ids[$target]] = [$ids[$target], $ids[$index]];
+    $upd = db()->prepare("UPDATE $table SET sort = ? WHERE id = ?");
+    foreach ($ids as $position => $rowId) {
+        $upd->execute([($position + 1) * 10, $rowId]);
+    }
+    return true;
+}
+
 function room_type_get(int $id): ?array
 {
     $stmt = db()->prepare('SELECT * FROM room_types WHERE id = ?');
@@ -1746,34 +1808,36 @@ function bookings_search(array $filters, int $limit = 200): array
     $params = [];
 
     // Тип события: заезд, выезд или проживание в периоде.
+    // Без периода фильтр раньше ничего не отсекал и выглядел неработающим.
+    // Теперь период по умолчанию — сегодня: заезды и выезды за сегодня,
+    // проживание — кто живёт сегодня.
     $event = (string)($filters['event'] ?? '');
-    if ($event === 'arrival') {
-        if (!empty($filters['from'])) {
-            $sql .= ' AND b.date_in >= ?';
-            $params[] = $filters['from'];
+    $today = date('Y-m-d');
+    $from = (string)($filters['from'] ?? '');
+    $to = (string)($filters['to'] ?? '');
+    if ($event === 'arrival' || $event === 'departure') {
+        if ($from === '') {
+            $from = $today;
         }
-        if (!empty($filters['to'])) {
-            $sql .= ' AND b.date_in <= ?';
-            $params[] = $filters['to'];
+        if ($to === '') {
+            $to = $from;
         }
-    } elseif ($event === 'departure') {
-        if (!empty($filters['from'])) {
-            $sql .= ' AND b.date_out >= ?';
-            $params[] = $filters['from'];
+        if ($to < $from) {
+            [$from, $to] = [$to, $from];
         }
-        if (!empty($filters['to'])) {
-            $sql .= ' AND b.date_out <= ?';
-            $params[] = $filters['to'];
-        }
+        $column = $event === 'arrival' ? 'b.date_in' : 'b.date_out';
+        $sql .= " AND $column >= ? AND $column <= ?";
+        $params[] = $from;
+        $params[] = $to;
     } else {
-        if (!empty($filters['from'])) {
-            $sql .= ' AND b.date_out >= ?';
-            $params[] = $filters['from'];
+        $from = $from !== '' ? $from : $today;
+        $to = $to !== '' ? $to : $from;
+        if ($to < $from) {
+            [$from, $to] = [$to, $from];
         }
-        if (!empty($filters['to'])) {
-            $sql .= ' AND b.date_in <= ?';
-            $params[] = $filters['to'];
-        }
+        $sql .= ' AND b.date_out > ? AND b.date_in <= ?';
+        $params[] = $from;
+        $params[] = $to;
     }
     if (!empty($filters['status'])) {
         $sql .= ' AND b.status = ?';
@@ -2182,6 +2246,12 @@ function report_stats(string $from, string $to, ?int $locationId = null, ?int $d
     $roomNights = max(1, $roomsTotal * $days);
     $occupancy = round($occupiedNights / $roomNights * 100, 1);
 
+    // Сколько разных номеров было занято за период — для формулировки «занято X из Y».
+    $stmt = db()->prepare("SELECT COUNT(DISTINCT room_id) FROM bookings
+        WHERE status IN ('CONFIRMED','CHECKIN','CHECKOUT') AND date_in < ? AND date_out > ?" . $cond);
+    $stmt->execute([$to, $from]);
+    $roomsOccupied = (int)$stmt->fetchColumn();
+
     $stmt = db()->prepare("SELECT COALESCE(SUM(amount),0) FROM payments WHERE status = 'PAID' AND paid_at >= ? AND paid_at < ?" . $condPay);
     $stmt->execute([$from, $to . ' 23:59:59']);
     $cash = (float)$stmt->fetchColumn();
@@ -2232,6 +2302,7 @@ function report_stats(string $from, string $to, ?int $locationId = null, ?int $d
     return [
         'days' => $days,
         'rooms_total' => $roomsTotal,
+        'rooms_occupied' => $roomsOccupied,
         'bookings' => (int)$booked['cnt'],
         'bookings_in_period' => $bookingsInPeriod,
         'occupied_nights' => $occupiedNights,

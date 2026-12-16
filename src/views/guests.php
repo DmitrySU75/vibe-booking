@@ -24,7 +24,7 @@
     <p class="empty">Гостей не найдено.</p>
 <?php else: ?>
     <table class="tbl">
-        <thead><tr><th>Гость</th><th>Телефон</th><th>E-mail</th><th>Страна</th><th class="num">Бронирований</th><th class="num">Оплачено</th><th>Добавлен</th></tr></thead>
+        <thead><tr><th>Гость</th><th>Телефон</th><th>E-mail</th><th class="num">Бронирований</th><th class="num">Оплачено</th><th>Добавлен</th></tr></thead>
         <tbody>
         <?php foreach ($list as $g): ?>
             <?php $st = ($stats ?? [])[(int)$g['id']] ?? ['stays' => 0, 'paid' => 0.0]; ?>
@@ -32,7 +32,6 @@
                 <td><b><?= e(trim($g['last_name'] . ' ' . $g['first_name'] . ' ' . $g['middle_name'])) ?: 'Без имени' ?></b></td>
                 <td class="mono"><?= e($g['phone']) ?></td>
                 <td><?= e($g['email']) ?></td>
-                <td><?= e($g['country']) ?></td>
                 <td class="num"><b><?= (int)$st['stays'] ?></b></td>
                 <td class="num"><?= $st['paid'] > 0 ? e(money((float)$st['paid'])) : '<span class="muted">—</span>' ?></td>
                 <td class="muted"><?= e(dd((string)$g['created_at'])) ?></td>

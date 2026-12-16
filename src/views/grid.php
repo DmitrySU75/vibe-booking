@@ -108,7 +108,7 @@
                     <tr>
                         <th class="grid-room">
                             <span class="room-name"><?= e($row['room']['name']) ?></span>
-                            <span class="muted"><?= e($row['room']['floor']) ?></span>
+                            <span class="muted"><?= e(room_place_label($row['room'])) ?></span>
                             <?php $hk = (string)($row['room']['housekeeping_status'] ?? 'CLEAN'); ?>
                             <span class="hk-badge hk-<?= e(strtolower($hk)) ?>" title="Состояние уборки"><?= e(housekeeping_labels()[$hk] ?? $hk) ?></span>
                         </th>
@@ -170,7 +170,7 @@
             <tr>
                 <th class="grid-room">
                     <span class="room-name"><?= e($room['name']) ?></span>
-                    <span class="muted"><?= e($room['floor']) ?></span>
+                    <span class="muted"><?= e(room_place_label($room)) ?></span>
                     <?php $hk = (string)($room['housekeeping_status'] ?? 'CLEAN'); ?>
                     <?php if (can('rooms.edit')): ?>
                         <form method="post" action="/rooms/housekeeping" class="hk-form">

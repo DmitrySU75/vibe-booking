@@ -91,6 +91,7 @@ return [
         room_type_id INT UNSIGNED NOT NULL,
         name VARCHAR(60) NOT NULL,
         floor VARCHAR(20) NOT NULL DEFAULT '',
+        building VARCHAR(40) NOT NULL DEFAULT '',
         status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
         housekeeping_status VARCHAR(16) NOT NULL DEFAULT 'CLEAN',
         housekeeping_at DATETIME NULL,

@@ -39,6 +39,7 @@
             <option value="stay" <?= ($filters['event'] ?? '') === 'stay' ? 'selected' : '' ?>>Проживание</option>
         </select>
     </label>
+    <p class="muted small">Без периода «Заезды» и «Выезды» считаются за сегодня.</p>
     <label>Статус
         <select name="status">
             <option value="">Все</option>

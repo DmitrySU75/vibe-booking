@@ -347,13 +347,17 @@ function action_booking_pay_link(int $id): void
 function action_guest_save(): void
 {
     $id = post_int('id');
+    // Поле «Страна» убрано из карточки гостя: не затираем ранее сохранённое значение.
+    $country = array_key_exists('country', $_POST)
+        ? (string)post('country')
+        : (string)(($id > 0 ? guest_get($id) : null)['country'] ?? '');
     $guestId = guest_save($id > 0 ? $id : null, [
         'last_name' => post('last_name'),
         'first_name' => post('first_name'),
         'middle_name' => post('middle_name'),
         'phone' => post('phone'),
         'email' => post('email'),
-        'country' => post('country'),
+        'country' => $country,
         'note' => post('note'),
     ]);
     flash('success', 'Данные гостя сохранены.');
@@ -562,6 +566,7 @@ function action_room_save(): void
     }
     $status = in_array(post('status'), ['ACTIVE', 'MAINTENANCE', 'OUT'], true) ? post('status') : 'ACTIVE';
     $floor = mb_substr(post('floor'), 0, 20);
+    $building = mb_substr(post('building'), 0, 40);
     $hourlyEnabled = post('hourly_enabled') === '1' ? 1 : 0;
     $hourlyFrom = valid_time(post('hourly_from')) ?? '08:00';
     $hourlyTo = valid_time(post('hourly_to')) ?? '22:00';
@@ -593,23 +598,49 @@ function action_room_save(): void
     }
 
     if ($id > 0) {
-        db()->prepare('UPDATE rooms SET room_type_id=?, name=?, floor=?, status=?,
+        db()->prepare('UPDATE rooms SET room_type_id=?, name=?, floor=?, building=?, sort=?, status=?,
             hourly_enabled=?, hourly_from=?, hourly_to=?, hourly_block_hours=?, hourly_step_min=?,
             hourly_price=?, hourly_price_next=?, direction_id=?, full_day_only=?,
             buffer_min=?, min_stay_min=?, prepay_type=?, prepay_value=? WHERE id=?')
-            ->execute([$typeId, $name, $floor, $status, $hourlyEnabled, $hourlyFrom, $hourlyTo,
+            ->execute([$typeId, $name, $floor, $building, post_int('sort', 100), $status, $hourlyEnabled, $hourlyFrom, $hourlyTo,
                 $hourlyBlock, $hourlyStep, $hourlyPrice, $hourlyNext, $directionId, $fullDayOnly,
                 $bufferMin, $minStayMin, $prepayType, $prepayValue, $id]);
     } else {
-        db()->prepare('INSERT INTO rooms (room_type_id, name, floor, status, sort,
+        db()->prepare('INSERT INTO rooms (room_type_id, name, floor, building, status, sort,
             hourly_enabled, hourly_from, hourly_to, hourly_block_hours, hourly_step_min,
             hourly_price, hourly_price_next, direction_id, full_day_only, buffer_min,
-            min_stay_min, prepay_type, prepay_value) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-            ->execute([$typeId, $name, $floor, $status, post_int('sort', 100),
+            min_stay_min, prepay_type, prepay_value) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+            ->execute([$typeId, $name, $floor, $building, $status, post_int('sort', 100),
                 $hourlyEnabled, $hourlyFrom, $hourlyTo, $hourlyBlock, $hourlyStep, $hourlyPrice, $hourlyNext,
                 $directionId, $fullDayOnly, $bufferMin, $minStayMin, $prepayType, $prepayValue]);
     }
     flash('success', 'Номер сохранён.');
+    redirect('/rooms');
+}
+
+/** Переместить категорию выше или ниже в списке своего объекта. */
+function action_room_type_move(): void
+{
+    if (!can('rooms.edit')) {
+        flash('error', 'Нет прав на изменение номерного фонда.');
+        redirect('/rooms');
+    }
+    if (!sort_move_row('room_types', post_int('id'), (string)post('dir'))) {
+        flash('error', 'Категория уже на краю списка.');
+    }
+    redirect('/rooms');
+}
+
+/** Переместить номер выше или ниже в списке своей категории. */
+function action_room_move(): void
+{
+    if (!can('rooms.edit')) {
+        flash('error', 'Нет прав на изменение номерного фонда.');
+        redirect('/rooms');
+    }
+    if (!sort_move_row('rooms', post_int('id'), (string)post('dir'))) {
+        flash('error', 'Номер уже на краю списка.');
+    }
     redirect('/rooms');
 }
 

@@ -20,7 +20,6 @@
                 <label>Отчество<input name="middle_name" value="<?= e($g['middle_name']) ?>" maxlength="80"></label>
                 <label>Телефон<input name="phone" value="<?= e($g['phone']) ?>" maxlength="32"></label>
                 <label>E-mail<input name="email" value="<?= e($g['email']) ?>" maxlength="120"></label>
-                <label>Страна<input name="country" value="<?= e($g['country']) ?>" maxlength="80"></label>
                 <label class="span2">Заметка<textarea name="note" rows="3"><?= e((string)$g['note']) ?></textarea></label>
             </div>
             <button class="btn" type="submit">Сохранить</button>
@@ -29,7 +28,6 @@
             <dl class="kv">
                 <dt>Телефон</dt><dd class="mono"><?= e($g['phone']) ?></dd>
                 <dt>E-mail</dt><dd><?= e($g['email']) ?></dd>
-                <dt>Страна</dt><dd><?= e($g['country']) ?></dd>
                 <dt>Заметка</dt><dd><?= e((string)$g['note']) ?></dd>
             </dl>
         <?php endif; ?>

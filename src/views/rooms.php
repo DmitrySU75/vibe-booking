@@ -48,10 +48,23 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
 <section class="card">
     <h2>Категории и цены</h2>
     <table class="tbl">
-        <thead><tr><th>Категория</th><th>Код</th><th>Места (осн.+доп.)</th><th>Детских</th><th>База, ₽/ночь</th><th>Выходные</th><th>Доп. место, ₽/сутки</th><th>Номеров</th><th></th></tr></thead>
+        <thead><tr><th>№</th><th>Категория</th><th>Код</th><th>Места (осн.+доп.)</th><th>Детских</th><th>База, ₽/ночь</th><th>Выходные</th><th>Доп. место, ₽/сутки</th><th>Номеров</th><th></th></tr></thead>
         <tbody>
-        <?php foreach ($types as $t): ?>
+        <?php foreach ($types as $pos => $t): ?>
             <tr>
+                <td class="mono nowrap">
+                    <?= (int)$t['sort'] ?>
+                    <?php if (can('rooms.edit')): ?>
+                        <?php foreach (['up' => '↑', 'down' => '↓'] as $dir => $arrow): ?>
+                            <form method="post" action="/rooms/type-move" class="inline">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
+                                <input type="hidden" name="dir" value="<?= $dir ?>">
+                                <button class="sort-arrow" type="submit" title="<?= $dir === 'up' ? 'Выше' : 'Ниже' ?>"><?= $arrow ?></button>
+                            </form>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </td>
                 <td>
                     <b><?= e($t['name']) ?></b>
                     <?= amenities_badges_html($amenityBadges[(int)$t['id']] ?? []) ?>
@@ -107,7 +120,7 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                             <label>Детских мест<input name="capacity_children" value="<?= (int)$t['capacity_children'] ?>"></label>
                             <?php $amenityPicker((array)($typeAmenities[(int)$t['id']] ?? []), (int)($typeLoc[(int)$t['object_id']] ?? 0)); ?>
                             <label>Описание<textarea name="description" rows="2"><?= e((string)$t['description']) ?></textarea></label>
-                            <input type="hidden" name="sort" value="<?= (int)$t['sort'] ?>">
+                            <label>№ по порядку<input name="sort" value="<?= (int)$t['sort'] ?>"></label>
                             <input type="hidden" name="active" value="<?= (int)$t['active'] ?>">
                             <button class="btn btn-sm" type="submit">Сохранить</button>
                         </form>
@@ -178,15 +191,29 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
     <section class="card">
         <h2>Номера</h2>
         <table class="tbl">
-            <thead><tr><th>Номер</th><th>Категория</th><th>Локация</th><th>Направление</th><th>Этаж</th><th>Статус</th><th></th></tr></thead>
+            <thead><tr><th>№</th><th>Номер</th><th>Категория</th><th>Локация</th><th>Направление</th><th>Этаж</th><th>Корпус</th><th>Статус</th><th></th></tr></thead>
             <tbody>
             <?php foreach ($rooms as $r): ?>
                 <tr>
+                    <td class="mono nowrap">
+                        <?= (int)$r['sort'] ?>
+                        <?php if (can('rooms.edit')): ?>
+                            <?php foreach (['up' => '↑', 'down' => '↓'] as $dir => $arrow): ?>
+                                <form method="post" action="/rooms/move" class="inline">
+                                    <?= csrf_field() ?>
+                                    <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+                                    <input type="hidden" name="dir" value="<?= $dir ?>">
+                                    <button class="sort-arrow" type="submit" title="<?= $dir === 'up' ? 'Выше' : 'Ниже' ?>"><?= $arrow ?></button>
+                                </form>
+                            <?php endforeach; ?>
+                        <?php endif; ?>
+                    </td>
                     <td><b><?= e($r['name']) ?></b></td>
                     <td><?= e($r['type_name']) ?></td>
                     <td><?= e($r['location_name'] ?? '—') ?></td>
                     <td><?= e($r['direction_name'] ?? '—') ?></td>
                     <td><?= e($r['floor']) ?></td>
+                    <td><?= e((string)($r['building'] ?? '')) !== '' ? e((string)$r['building']) : '<span class="muted">—</span>' ?></td>
                     <td>
                         <?php if ($r['status'] === 'ACTIVE'): ?><span class="pill st-CONFIRMED">в работе</span>
                         <?php elseif ($r['status'] === 'MAINTENANCE'): ?><span class="pill st-NOSHOW">ремонт</span>
@@ -201,8 +228,10 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                                 <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
                                 <input type="hidden" name="room_type_id" value="<?= (int)$r['room_type_id'] ?>">
                                 <input type="hidden" name="name" value="<?= e($r['name']) ?>">
-                                <input type="hidden" name="floor" value="<?= e($r['floor']) ?>">
+                                <input type="hidden" name="sort" value="<?= (int)$r['sort'] ?>">
                                 <input type="hidden" name="status" value="<?= e($r['status']) ?>">
+                                <label>Этаж<input name="floor" value="<?= e((string)($r['floor'] ?? '')) ?>" maxlength="20"></label>
+                                <label>Корпус<input name="building" value="<?= e((string)($r['building'] ?? '')) ?>" maxlength="40"></label>
                                 <label>Локация
                                     <select data-scope="location" data-target="dir-<?= (int)$r['id'] ?>">
                                         <option value="">Все локации</option>
@@ -292,7 +321,9 @@ $amenityPicker = static function (array $chosen = [], ?int $locationId = null): 
                         </select>
                     </label>
                     <label>Название<input name="name" required maxlength="60" placeholder="305"></label>
-                    <label>Этаж / корпус<input name="floor" maxlength="20"></label>
+                    <label>Этаж<input name="floor" maxlength="20" placeholder="3"></label>
+                    <label>Корпус<input name="building" maxlength="40" placeholder="А"></label>
+                    <label>№ по порядку<input name="sort" value="100"></label>
                     <label>Статус
                         <select name="status">
                             <option value="ACTIVE">В работе</option>

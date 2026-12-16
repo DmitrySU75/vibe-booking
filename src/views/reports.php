@@ -29,7 +29,7 @@
 </form>
 
 <section class="kpis">
-    <div class="kpi"><span>Загрузка</span><b><?= (float)$stats['occupancy'] ?>%</b><em><?= (int)$stats['occupied_nights'] ?> ночей продано из <?= (int)($stats['rooms_total'] * $stats['days']) ?></em></div>
+    <div class="kpi"><span>Уровень загрузки</span><b><?= (float)$stats['occupancy'] ?>%</b><em>занято <?= (int)($stats['rooms_occupied'] ?? 0) ?> номеров из <?= (int)$stats['rooms_total'] ?></em></div>
     <div class="kpi"><span>Выручка броней</span><b><?= e(money($stats['revenue'])) ?></b><em>поступления <?= e(money($stats['cash'])) ?></em></div>
     <div class="kpi"><span>ADR</span><b><?= e(money($stats['adr'])) ?></b><em>средний чек за ночь</em></div>
     <div class="kpi"><span>RevPAR</span><b><?= e(money($stats['revpar'])) ?></b><em>доход на номер</em></div>

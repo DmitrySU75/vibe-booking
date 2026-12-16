@@ -355,6 +355,7 @@ function db_upgrade(PDO $pdo): void
             'location_id' => "INT UNSIGNED NULL",
         ],
         'rooms' => [
+            'building'            => "VARCHAR(40) NOT NULL DEFAULT ''",
             'housekeeping_status' => "VARCHAR(16) NOT NULL DEFAULT 'CLEAN'",
             'housekeeping_at'     => "DATETIME NULL",
             'hourly_enabled'     => "TINYINT(1) NOT NULL DEFAULT 0",
@@ -444,6 +445,7 @@ function db_upgrade(PDO $pdo): void
             'location_id' => 'INTEGER NULL',
         ],
         'rooms' => [
+            'building'            => "TEXT NOT NULL DEFAULT ''",
             'housekeeping_status' => "VARCHAR(16) NOT NULL DEFAULT 'CLEAN'",
             'housekeeping_at'     => "DATETIME NULL",
             'hourly_enabled'     => 'INTEGER NOT NULL DEFAULT 0',
@@ -552,6 +554,26 @@ function db_upgrade(PDO $pdo): void
         } catch (Throwable $e) {
             app_log('upgrade weekend price failed', ['error' => $e->getMessage()]);
         }
+    }
+
+    // Раньше этаж и корпус были одним полем «Этаж / корпус». Разделяем сохранённые
+    // значения «2/А» на этаж «2» и корпус «А». Нераспознанное остаётся в этаже,
+    // а заполненный корпус делает миграцию безопасной к повтору.
+    try {
+        $rows = $pdo->query("SELECT id, floor FROM rooms
+            WHERE building = '' AND floor LIKE '%/%'")->fetchAll();
+        $upd = $pdo->prepare('UPDATE rooms SET floor = ?, building = ? WHERE id = ?');
+        foreach ($rows as $row) {
+            $parts = explode('/', (string)$row['floor'], 2);
+            $floor = trim($parts[0]);
+            $building = trim($parts[1] ?? '');
+            if ($building === '') {
+                continue;
+            }
+            $upd->execute([mb_substr($floor, 0, 20), mb_substr($building, 0, 40), (int)$row['id']]);
+        }
+    } catch (Throwable $e) {
+        app_log('upgrade room building failed', ['error' => $e->getMessage()]);
     }
 }
 

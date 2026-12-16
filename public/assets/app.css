@@ -737,3 +737,7 @@ label:has(> input[type="radio"]) > input {
 .checkbox-grid .check,
 .checkbox-grid label:has(> input[type="checkbox"]) { align-items: flex-start; }
 .checks { gap: 8px 18px; align-items: flex-start; }
+
+.sort-arrow { border: 0; background: none; padding: 0 2px; color: var(--accent, #2a6df4); cursor: pointer; font-size: 13px; line-height: 1; }
+.sort-arrow:hover { text-decoration: none; opacity: .7; }
+form.inline { display: inline; }
