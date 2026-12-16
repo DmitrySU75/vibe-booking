@@ -193,6 +193,18 @@ function payment_sync_intent(int $intentId): array
             // Деньги пришли по уже отменённой брони: слот мог быть продан,
             // поэтому не оживляем автоматически, а помечаем для возврата.
             $booking = booking_get((int)$intent['booking_id']);
+            // Успешная оплата переводит бронь в статус из настроек платёжного модуля.
+            if ($booking && !in_array((string)$booking['status'], ['CHECKIN', 'CHECKOUT', 'CANCELLED', 'NOSHOW'], true)) {
+                $newStatus = payment_status_after_pay();
+                if ((string)$booking['status'] !== $newStatus) {
+                    db()->prepare('UPDATE bookings SET status = ? WHERE id = ?')
+                        ->execute([$newStatus, (int)$intent['booking_id']]);
+                    booking_log((int)$intent['booking_id'], 'Платёжная система', 'status', [
+                        'status' => $newStatus,
+                        'reason' => 'paid_online',
+                    ]);
+                }
+            }
             if ($booking && (string)$booking['status'] === 'CANCELLED') {
                 db()->prepare("UPDATE bookings
                     SET comment = CONCAT(COALESCE(comment, ''), ' | Оплата после отмены — требуется возврат')
@@ -216,4 +228,189 @@ function payment_sync_intent(int $intentId): array
     }
 
     return ['ok' => true, 'status' => 'WAITING'];
+}
+
+/**
+ * Настройки платёжного модуля (аналог раздела «Платежный модуль» LitePMS).
+ * Хранятся одной строкой настроек, значений по умолчанию достаточно для старта.
+ */
+function payment_module_config(): array
+{
+    $raw = json_decode((string)setting_get('payment_module', '{}'), true);
+    $data = is_array($raw) ? $raw : [];
+    return [
+        'enabled'        => (bool)($data['enabled'] ?? false),
+        'methods'        => array_values(array_intersect(
+            (array)($data['methods'] ?? ['onsite', 'card', 'sbp', 'requisites']),
+            ['onsite', 'card', 'sbp', 'requisites']
+        )),
+        'onsite_days'    => (int)($data['onsite_days'] ?? 0),
+        'prepay_mode'    => (string)($data['prepay_mode'] ?? 'FULL'),
+        'prepay_value'   => (float)($data['prepay_value'] ?? 0),
+        'status_after'   => (string)($data['status_after'] ?? 'CONFIRMED'),
+        'unpaid_days'    => (int)($data['unpaid_days'] ?? 0),
+        'unpaid_status'  => (string)($data['unpaid_status'] ?? 'CANCELLED'),
+        'remind'         => (bool)($data['remind'] ?? false),
+        'message'        => (string)($data['message'] ?? ''),
+    ];
+}
+
+function payment_module_save(array $data): void
+{
+    $methods = array_values(array_intersect(
+        array_map('strval', (array)($data['methods'] ?? [])),
+        ['onsite', 'card', 'sbp', 'requisites']
+    ));
+    $statuses = ['PENDING', 'CONFIRMED', 'CHECKIN'];
+    $after = in_array((string)($data['status_after'] ?? ''), $statuses, true) ? (string)$data['status_after'] : 'CONFIRMED';
+    $unpaidStatus = in_array((string)($data['unpaid_status'] ?? ''), ['CANCELLED', 'NOSHOW', 'PENDING'], true)
+        ? (string)$data['unpaid_status'] : 'CANCELLED';
+    setting_set('payment_module', (string)json_encode([
+        'enabled'       => !empty($data['enabled']),
+        'methods'       => $methods ?: ['onsite'],
+        'onsite_days'   => max(0, min(365, (int)($data['onsite_days'] ?? 0))),
+        'prepay_mode'   => in_array((string)($data['prepay_mode'] ?? ''), ['FULL', 'FIRST_NIGHT', 'FIXED', 'PERCENT'], true)
+            ? (string)$data['prepay_mode'] : 'FULL',
+        'prepay_value'  => max(0, (float)($data['prepay_value'] ?? 0)),
+        'status_after'  => $after,
+        'unpaid_days'   => max(0, min(365, (int)($data['unpaid_days'] ?? 0))),
+        'unpaid_status' => $unpaidStatus,
+        'remind'        => !empty($data['remind']),
+        'message'       => mb_substr((string)($data['message'] ?? ''), 0, 1000),
+    ], JSON_UNESCAPED_UNICODE));
+    setting_forget('payment_module');
+}
+
+/** Справочник вариантов оплаты: название, описание, инструкция, доля предоплаты. */
+function payment_options_all(bool $onlyActive = false): array
+{
+    $sql = 'SELECT * FROM payment_options' . ($onlyActive ? ' WHERE active = 1' : '') . ' ORDER BY sort, id';
+    return db()->query($sql)->fetchAll();
+}
+
+function payment_option_get(int $id): ?array
+{
+    $stmt = db()->prepare('SELECT * FROM payment_options WHERE id = ?');
+    $stmt->execute([$id]);
+    $row = $stmt->fetch();
+    return $row ?: null;
+}
+
+function payment_option_save(int $id, array $data): int
+{
+    $name = mb_substr(trim((string)($data['name'] ?? '')), 0, 120);
+    if ($name === '') {
+        throw new InvalidArgumentException('Укажите название варианта оплаты.');
+    }
+    $mode = in_array((string)($data['pay_mode'] ?? ''), ['FULL', 'FIRST_NIGHT', 'FIXED', 'PERCENT'], true)
+        ? (string)$data['pay_mode'] : 'FULL';
+    $percent = max(0, min(100, (float)($data['percent'] ?? 0)));
+    if ($mode === 'PERCENT' && $percent <= 0) {
+        $percent = 30;
+    }
+    $params = [
+        $name,
+        mb_substr(trim((string)($data['description'] ?? '')), 0, 500),
+        mb_substr((string)($data['instruction'] ?? ''), 0, 4000),
+        $mode,
+        max(0, (float)($data['fixed_amount'] ?? 0)),
+        $percent,
+        !empty($data['active']) ? 1 : 0,
+        (int)($data['sort'] ?? 100),
+    ];
+    if ($id > 0) {
+        $params[] = $id;
+        db()->prepare('UPDATE payment_options SET name=?, description=?, instruction=?, pay_mode=?,
+            fixed_amount=?, percent=?, active=?, sort=? WHERE id=?')->execute($params);
+        return $id;
+    }
+    db()->prepare('INSERT INTO payment_options (name, description, instruction, pay_mode, fixed_amount,
+        percent, active, sort) VALUES (?,?,?,?,?,?,?,?)')->execute($params);
+    return (int)db()->lastInsertId();
+}
+
+function payment_option_delete(int $id): void
+{
+    db()->prepare('DELETE FROM payment_options WHERE id = ?')->execute([$id]);
+}
+
+/**
+ * Сколько гость платит сразу по выбранному варианту.
+ * FIRST_NIGHT — стоимость первых суток (ночь считается по сумме брони).
+ */
+function payment_option_amount(array $option, float $total, ?float $nightPrice = null): float
+{
+    $mode = (string)($option['pay_mode'] ?? 'FULL');
+    if ($mode === 'FIXED') {
+        return min($total, max(0, (float)($option['fixed_amount'] ?? 0)));
+    }
+    if ($mode === 'PERCENT') {
+        return round($total * max(0, min(100, (float)($option['percent'] ?? 0))) / 100, 2);
+    }
+    if ($mode === 'FIRST_NIGHT' && $nightPrice !== null && $nightPrice > 0) {
+        return min($total, round($nightPrice, 2));
+    }
+    return $total;
+}
+
+/** Общая доля предоплаты из настроек модуля, если вариант не выбран. */
+function payment_module_amount(float $total, ?float $nightPrice = null): float
+{
+    $cfg = payment_module_config();
+    $option = [
+        'pay_mode'     => $cfg['prepay_mode'],
+        'fixed_amount' => $cfg['prepay_value'],
+        'percent'      => $cfg['prepay_value'],
+    ];
+    return payment_option_amount($option, $total, $nightPrice);
+}
+
+/** Статус брони, который ставится после успешной онлайн-оплаты. */
+function payment_status_after_pay(): string
+{
+    $cfg = payment_module_config();
+    return in_array($cfg['status_after'], ['PENDING', 'CONFIRMED', 'CHECKIN'], true) ? $cfg['status_after'] : 'CONFIRMED';
+}
+
+/**
+ * Отмена неоплаченных броней через N дней, как в настройках платёжного модуля.
+ * Вызывается при открытии сводки и списка броней; повторный вызов безопасен.
+ */
+function payment_expire_unpaid(): int
+{
+    $cfg = payment_module_config();
+    $days = (int)$cfg['unpaid_days'];
+    if ($days <= 0) {
+        return 0;
+    }
+    $limit = date('Y-m-d H:i:s', strtotime('-' . $days . ' days'));
+    $stmt = db()->prepare("SELECT id FROM bookings
+        WHERE status IN ('PENDING', 'CONFIRMED') AND prepaid <= 0 AND created_at <= ?");
+    $stmt->execute([$limit]);
+    $ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    if (!$ids) {
+        return 0;
+    }
+    $upd = db()->prepare('UPDATE bookings SET status = ? WHERE id = ?');
+    foreach ($ids as $id) {
+        $upd->execute([$cfg['unpaid_status'], $id]);
+        booking_log($id, 'Система', 'unpaid_expired', ['days' => $days, 'status' => $cfg['unpaid_status']]);
+    }
+    return count($ids);
+}
+
+/** Подпись доли оплаты варианта: «вся сумма», «первые сутки», «30%», «1 500 ₽». */
+function payment_option_label(array $option): string
+{
+    $mode = (string)($option['pay_mode'] ?? 'FULL');
+    if ($mode === 'FIRST_NIGHT') {
+        return 'стоимость первых суток';
+    }
+    if ($mode === 'FIXED') {
+        return money((float)($option['fixed_amount'] ?? 0));
+    }
+    if ($mode === 'PERCENT') {
+        return rtrim(rtrim(number_format((float)($option['percent'] ?? 0), 1, '.', ''), '0'), '.') . '%';
+    }
+    return 'вся сумма';
 }

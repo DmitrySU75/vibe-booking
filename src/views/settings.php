@@ -77,6 +77,121 @@
     </form>
 </section>
 
+<?php $pm = $paymentModule ?? []; ?>
+<section class="card" id="payments">
+    <h2>Платёжный модуль</h2>
+    <p class="muted small">Как гость оплачивает бронь в модуле бронирования: способы оплаты, размер предоплаты,
+        статус брони после оплаты и отмена неоплаченных.</p>
+    <form class="stack" method="post" action="/settings/save">
+        <?= csrf_field() ?>
+        <input type="hidden" name="section" value="payment_module">
+        <div class="form-grid">
+            <label>Включить платёжный модуль
+                <select name="pm_enabled">
+                    <option value="0" <?= empty($pm['enabled']) ? 'selected' : '' ?>>Нет</option>
+                    <option value="1" <?= !empty($pm['enabled']) ? 'selected' : '' ?>>Да</option>
+                </select>
+            </label>
+            <label>Статус брони после оплаты
+                <select name="pm_status_after">
+                    <?php foreach (['PENDING' => 'Не подтверждено', 'CONFIRMED' => 'Подтверждено', 'CHECKIN' => 'Заезд'] as $code => $label): ?>
+                        <option value="<?= e($code) ?>" <?= ($pm['status_after'] ?? '') === $code ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>Предоплата по умолчанию
+                <select name="pm_prepay_mode">
+                    <?php foreach (['FULL' => 'Вся сумма', 'FIRST_NIGHT' => 'Стоимость первых суток', 'FIXED' => 'Фиксированная сумма', 'PERCENT' => 'Процент от суммы'] as $code => $label): ?>
+                        <option value="<?= e($code) ?>" <?= ($pm['prepay_mode'] ?? '') === $code ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>Сумма или процент<input name="pm_prepay_value" value="<?= e((string)(float)($pm['prepay_value'] ?? 0)) ?>" maxlength="12"></label>
+            <label>Оплата при заселении доступна за, дней до заезда (0 — всегда)
+                <input name="pm_onsite_days" value="<?= (int)($pm['onsite_days'] ?? 0) ?>" maxlength="3"></label>
+            <label>Отменить бронь, если не оплачена в течение, дней (0 — не отменять)
+                <input name="pm_unpaid_days" value="<?= (int)($pm['unpaid_days'] ?? 0) ?>" maxlength="3"></label>
+            <label>Статус неоплаченной брони
+                <select name="pm_unpaid_status">
+                    <?php foreach (['CANCELLED' => 'Отменено', 'NOSHOW' => 'Незаезд', 'PENDING' => 'Не подтверждено'] as $code => $label): ?>
+                        <option value="<?= e($code) ?>" <?= ($pm['unpaid_status'] ?? '') === $code ? 'selected' : '' ?>><?= e($label) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+            <label>Напоминать гостю об оплате раз в сутки
+                <select name="pm_remind">
+                    <option value="0" <?= empty($pm['remind']) ? 'selected' : '' ?>>Нет</option>
+                    <option value="1" <?= !empty($pm['remind']) ? 'selected' : '' ?>>Да</option>
+                </select>
+            </label>
+        </div>
+        <fieldset class="box">
+            <legend>Способы оплаты в модуле бронирования</legend>
+            <?php $methods = (array)($pm['methods'] ?? []); ?>
+            <?php foreach (['onsite' => 'Оплата при заселении', 'card' => 'Онлайн банковской картой', 'sbp' => 'Онлайн через СБП', 'requisites' => 'По банковским реквизитам'] as $code => $label): ?>
+                <label class="check">
+                    <input type="checkbox" name="pm_methods[]" value="<?= e($code) ?>" <?= in_array($code, $methods, true) ? 'checked' : '' ?>>
+                    <?= e($label) ?>
+                </label>
+            <?php endforeach; ?>
+        </fieldset>
+        <label>Сообщение после успешной оплаты
+            <textarea name="pm_message" rows="2" maxlength="1000"><?= e((string)($pm['message'] ?? '')) ?></textarea></label>
+        <button class="btn" type="submit">Сохранить настройки модуля</button>
+    </form>
+
+    <h3>Варианты оплаты</h3>
+    <p class="muted small">Свои варианты для страницы оформления брони: название, описание и инструкция по оплате.</p>
+    <?php if (!empty($paymentOptions)): ?>
+    <table class="tbl">
+        <thead><tr><th>Название</th><th>Оплачивается</th><th>Показывать</th><th></th></tr></thead>
+        <tbody>
+        <?php foreach ($paymentOptions as $opt): ?>
+            <tr>
+                <td><b><?= e((string)$opt['name']) ?></b>
+                    <?php if ((string)$opt['description'] !== ''): ?><div class="muted small"><?= e((string)$opt['description']) ?></div><?php endif; ?></td>
+                <td><?= e(payment_option_label($opt)) ?></td>
+                <td><?= (int)$opt['active'] === 1 ? 'да' : 'нет' ?></td>
+                <td>
+                    <form method="post" action="/settings/payment-option/delete" class="inline" data-confirm="Удалить вариант оплаты?">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="id" value="<?= (int)$opt['id'] ?>">
+                        <button class="link danger" type="submit">Удалить</button>
+                    </form>
+                </td>
+            </tr>
+        <?php endforeach; ?>
+        </tbody>
+    </table>
+    <?php else: ?>
+        <p class="empty">Вариантов пока нет — работают только способы оплаты выше.</p>
+    <?php endif; ?>
+
+    <form class="stack box" method="post" action="/settings/payment-option">
+        <?= csrf_field() ?>
+        <div class="form-grid">
+            <label>Название<input name="name" required maxlength="120" placeholder="Оплата по номеру карты"></label>
+            <label>Оплачивается
+                <select name="pay_mode">
+                    <option value="FULL">Вся сумма</option>
+                    <option value="FIRST_NIGHT">Стоимость первых суток</option>
+                    <option value="FIXED">Фиксированная сумма</option>
+                    <option value="PERCENT">Процент от суммы</option>
+                </select>
+            </label>
+            <label>Сумма или процент<input name="fixed_amount" value="0" maxlength="12"></label>
+            <label>Процент<input name="percent" value="0" maxlength="5"></label>
+            <label>№ по порядку<input name="sort" value="100" maxlength="4"></label>
+            <label>Показывать
+                <select name="active"><option value="1">Да</option><option value="0">Нет</option></select>
+            </label>
+        </div>
+        <label>Описание<textarea name="description" rows="2" maxlength="500"></textarea></label>
+        <label>Инструкция по оплате<textarea name="instruction" rows="3" maxlength="4000"></textarea></label>
+        <button class="btn btn-sm" type="submit">Добавить вариант</button>
+    </form>
+</section>
+
 <section class="card">
     <h2>API бронирования</h2>
     <p class="muted small">

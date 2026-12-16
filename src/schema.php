@@ -277,6 +277,7 @@ return [
         discount DECIMAL(12,2) NOT NULL DEFAULT 0,
         extra_count TINYINT UNSIGNED NOT NULL DEFAULT 0,
         extra_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+        payment_option_id INT UNSIGNED NULL,
         prepaid DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_required DECIMAL(12,2) NOT NULL DEFAULT 0,
         prepay_due_at DATETIME NULL,
@@ -412,6 +413,19 @@ return [
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME NULL,
         KEY idx_pi_booking (booking_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS payment_options (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        description VARCHAR(500) NOT NULL DEFAULT '',
+        instruction TEXT NULL,
+        pay_mode VARCHAR(16) NOT NULL DEFAULT 'FULL',
+        fixed_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
+        percent DECIMAL(5,2) NOT NULL DEFAULT 0,
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        sort INT NOT NULL DEFAULT 100,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
     "CREATE TABLE IF NOT EXISTS staff (

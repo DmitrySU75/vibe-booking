@@ -61,6 +61,7 @@ function public_booking_page(): void
         'typeId' => $typeId,
         'searched' => $searched,
         'types' => $types,
+        'paymentOptions' => payment_module_config()['enabled'] ? payment_options_all(true) : [],
         'flash' => take_flashes(),
     ], 'public');
 }
@@ -159,6 +160,24 @@ function public_booking_submit(): void
         redirect('/book');
     }
 
+    // Платёжный модуль: вариант оплаты, выбранный гостем, и сумма к оплате сразу.
+    $pm = payment_module_config();
+    $optionId = post_int('payment_option_id');
+    $option = $optionId > 0 ? payment_option_get($optionId) : null;
+    if ($option !== null && (int)$option['active'] !== 1) {
+        $option = null;
+    }
+    if ($pm['enabled']) {
+        $bookingTotal = (float)($result['booking']['total'] ?? 0);
+        $stayNights = max(1, nights_between((string)$dateIn, (string)$dateOut));
+        $nightPrice = round($bookingTotal / $stayNights, 2);
+        $dueAmount = $option !== null
+            ? payment_option_amount($option, $bookingTotal, $nightPrice)
+            : payment_module_amount($bookingTotal, $nightPrice);
+        db()->prepare('UPDATE bookings SET payment_option_id = ?, prepay_required = ? WHERE id = ?')
+            ->execute([$option['id'] ?? null, round($dueAmount, 2), (int)$result['id']]);
+    }
+
     notify_event('booking_created', (int)$result['id']);
     one_c_push('booking_created', booking_get((int)$result['id']));
 
@@ -179,11 +198,18 @@ function public_booking_done(): void
     $providers = array_filter(payment_providers(), static fn(array $p): bool =>
         $p['enabled'] && $p['configured'] && $p['code'] !== 'manual');
 
+    $paymentModule = payment_module_config();
+    $paymentOption = !empty($booking['payment_option_id'])
+        ? payment_option_get((int)$booking['payment_option_id'])
+        : null;
+
     view('public_done', [
         'hotel' => hotel_info(),
         'b' => $booking,
         'nights' => nights_between((string)$booking['date_in'], (string)$booking['date_out']),
         'providers' => $providers,
+        'paymentModule' => $paymentModule,
+        'paymentOption' => $paymentOption,
         'flash' => take_flashes(),
     ], 'public');
 }

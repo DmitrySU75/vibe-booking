@@ -344,6 +344,45 @@ function action_booking_pay_link(int $id): void
     redirect('/booking/' . $id);
 }
 
+/** Сохранить вариант оплаты (справочник платёжного модуля). */
+function action_payment_option_save(): void
+{
+    $id = post_int('id');
+    try {
+        $savedId = payment_option_save($id, [
+            'name'         => post('name'),
+            'description'  => post('description'),
+            'instruction'  => post('instruction'),
+            'pay_mode'     => post('pay_mode'),
+            'fixed_amount' => post_float('fixed_amount'),
+            'percent'      => post_float('percent'),
+            'active'       => post('active') === '1',
+            'sort'         => post_int('sort', 100),
+        ]);
+        audit_write([
+            'scope'     => 'payment_option',
+            'action'    => $id > 0 ? 'update' : 'create',
+            'entity_id' => $savedId,
+            'new_value' => post('name'),
+        ]);
+        flash('success', $id > 0 ? 'Вариант оплаты обновлён.' : 'Вариант оплаты добавлен.');
+    } catch (Throwable $e) {
+        flash('error', $e->getMessage());
+    }
+    redirect('/settings#payments');
+}
+
+function action_payment_option_delete(): void
+{
+    $id = post_int('id');
+    if ($id > 0) {
+        payment_option_delete($id);
+        audit_write(['scope' => 'payment_option', 'action' => 'delete', 'entity_id' => $id, 'new_value' => '']);
+        flash('success', 'Вариант оплаты удалён.');
+    }
+    redirect('/settings#payments');
+}
+
 function action_guest_save(): void
 {
     $id = post_int('id');
@@ -1231,6 +1270,23 @@ function action_channel_key(): void
 
 function action_settings_save(): void
 {
+    if (post('section') === 'payment_module') {
+        payment_module_save([
+            'enabled'       => post('pm_enabled') === '1',
+            'methods'       => (array)($_POST['pm_methods'] ?? []),
+            'onsite_days'   => post_int('pm_onsite_days'),
+            'prepay_mode'   => post('pm_prepay_mode'),
+            'prepay_value'  => post_float('pm_prepay_value'),
+            'status_after'  => post('pm_status_after'),
+            'unpaid_days'   => post_int('pm_unpaid_days'),
+            'unpaid_status' => post('pm_unpaid_status'),
+            'remind'        => post('pm_remind') === '1',
+            'message'       => post('pm_message'),
+        ]);
+        flash('success', 'Настройки платёжного модуля сохранены.');
+        redirect('/settings#payments');
+    }
+
     if (post('section') === 'payments') {
         foreach (['yookassa', 'sbp'] as $code) {
             payment_provider_save($code, [

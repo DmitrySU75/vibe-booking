@@ -26,6 +26,7 @@ require __DIR__ . '/../src/companies.php';
 require __DIR__ . '/../src/settings.php';
 require __DIR__ . '/../src/scope.php';
 require __DIR__ . '/../src/domain.php';
+require __DIR__ . '/../src/payments.php';
 require __DIR__ . '/../src/routes/public.php';
 require __DIR__ . '/../src/routes/pages.php';
 

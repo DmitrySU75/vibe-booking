@@ -751,6 +751,18 @@ function dispatch(string $method, string $path): void
         action_api_keys();
         return;
     }
+    if ($path === '/settings/payment-option' && $method === 'POST') {
+        require_perm('settings.manage');
+        csrf_check();
+        action_payment_option_save();
+        return;
+    }
+    if ($path === '/settings/payment-option/delete' && $method === 'POST') {
+        require_perm('settings.manage');
+        csrf_check();
+        action_payment_option_delete();
+        return;
+    }
     if ($path === '/settings/mail-test' && $method === 'POST') {
         require_perm('settings.manage');
         csrf_check();

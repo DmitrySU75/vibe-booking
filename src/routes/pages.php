@@ -265,6 +265,8 @@ function page_grid(): void
 
 function page_bookings(): void
 {
+    // Неоплаченные брони отменяются по сроку из настроек платёжного модуля.
+    payment_expire_unpaid();
     $filters = [
         'from' => valid_date(q('from')) ?? '',
         'to' => valid_date(q('to')) ?? '',
@@ -877,6 +879,8 @@ function page_settings(): void
 {
     view('settings', [
         'providers' => payment_providers(),
+        'paymentModule' => payment_module_config(),
+        'paymentOptions' => payment_options_all(),
         'config' => [
             'yookassa' => payment_provider_config('yookassa'),
             'sbp' => payment_provider_config('sbp'),

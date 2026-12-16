@@ -390,6 +390,7 @@ function db_upgrade(PDO $pdo): void
             'group_id'        => "INT UNSIGNED NULL",
             'company_id'        => "INT UNSIGNED NULL",
             'payment_method_id' => "INT UNSIGNED NULL",
+            'payment_option_id' => "INT UNSIGNED NULL",
             'bank_account_id'   => "INT UNSIGNED NULL",
             'b24_entity_id'     => "INT UNSIGNED NULL",
             'b24_entity_type'   => "VARCHAR(8) NOT NULL DEFAULT ''",
@@ -480,6 +481,7 @@ function db_upgrade(PDO $pdo): void
             'group_id'        => 'INTEGER NULL',
             'company_id'        => 'INTEGER NULL',
             'payment_method_id' => 'INTEGER NULL',
+            'payment_option_id' => 'INTEGER NULL',
             'bank_account_id'   => 'INTEGER NULL',
             'b24_entity_id'     => 'INTEGER NULL',
             'b24_entity_type'   => "TEXT NOT NULL DEFAULT ''",
@@ -764,9 +766,26 @@ function db_seed(PDO $pdo): void
     }
 }
 
-function setting_get(string $key, ?string $default = null): ?string
+function &setting_cache(): array
 {
     static $cache = [];
+    return $cache;
+}
+
+/** Сбросить кеш настроек: после записи настройка должна читаться из базы. */
+function setting_forget(?string $key = null): void
+{
+    $cache = &setting_cache();
+    if ($key === null) {
+        $cache = [];
+        return;
+    }
+    unset($cache[$key]);
+}
+
+function setting_get(string $key, ?string $default = null): ?string
+{
+    $cache = &setting_cache();
     if (array_key_exists($key, $cache)) {
         return $cache[$key];
     }

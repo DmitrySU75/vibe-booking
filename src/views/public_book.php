@@ -65,6 +65,15 @@
                                     <input name="guest_name[]" placeholder="ФИО гостя <?= $g ?>" required maxlength="160">
                                 <?php endfor; ?>
                             </div>
+                            <?php if (!empty($paymentOptions)): ?>
+                                <label>Способ оплаты
+                                    <select name="payment_option_id">
+                                        <?php foreach ($paymentOptions as $opt): ?>
+                                            <option value="<?= (int)$opt['id'] ?>"><?= e((string)$opt['name']) ?> — <?= e(payment_option_label($opt)) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </label>
+                            <?php endif; ?>
                             <button class="btn" type="submit">Забронировать</button>
                         </form>
                     </div>
