@@ -866,12 +866,26 @@ function page_channels(): void
     }
     $log = db()->query('SELECT o.*, c.name AS channel_name FROM sync_outbox o
         LEFT JOIN channels c ON c.id = o.channel_id ORDER BY o.id DESC LIMIT 25')->fetchAll();
+
+    // Channel Manager: сопоставления и журнал по каждому каналу.
+    $roomsByChannel = [];
+    $ratesByChannel = [];
+    foreach ($channels as $c) {
+        $roomsByChannel[(int)$c['id']] = channel_rooms_all((int)$c['id']);
+        $ratesByChannel[(int)$c['id']] = channel_rates_all((int)$c['id']);
+    }
+
     view('channels', [
         'channels' => $channels,
         'queue' => $queue,
         'log' => $log,
         'locations' => locations_available(),
         'locationSel' => $locationSel,
+        'catalog' => channel_catalog(),
+        'roomsByChannel' => $roomsByChannel,
+        'ratesByChannel' => $ratesByChannel,
+        'syncLog' => channel_log_recent(null, 40),
+        'roomTypes' => room_types_all(),
     ]);
 }
 

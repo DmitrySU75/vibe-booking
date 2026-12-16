@@ -26,6 +26,7 @@ require __DIR__ . '/../src/auth.php';
 require __DIR__ . '/../src/domain.php';
 require __DIR__ . '/../src/group.php';
 require __DIR__ . '/../src/payments.php';
+require __DIR__ . '/../src/channels.php';
 require __DIR__ . '/../src/mailer.php';
 require __DIR__ . '/../src/notify.php';
 require __DIR__ . '/../src/one_c.php';
@@ -717,6 +718,48 @@ function dispatch(string $method, string $path): void
         require_perm('channels.manage');
         csrf_check();
         action_channel_key();
+        return;
+    }
+    if ($path === '/channels/seed' && $method === 'POST') {
+        require_perm('channels.manage');
+        csrf_check();
+        action_channel_seed();
+        return;
+    }
+    if ($path === '/channels/settings' && $method === 'POST') {
+        require_perm('channels.manage');
+        csrf_check();
+        action_channel_settings();
+        return;
+    }
+    if ($path === '/channels/room' && $method === 'POST') {
+        require_perm('channels.manage');
+        csrf_check();
+        action_channel_room_save();
+        return;
+    }
+    if ($path === '/channels/room/delete' && $method === 'POST') {
+        require_perm('channels.manage');
+        csrf_check();
+        action_channel_room_delete();
+        return;
+    }
+    if ($path === '/channels/rate' && $method === 'POST') {
+        require_perm('channels.manage');
+        csrf_check();
+        action_channel_rate_save();
+        return;
+    }
+    if ($path === '/channels/rate/delete' && $method === 'POST') {
+        require_perm('channels.manage');
+        csrf_check();
+        action_channel_rate_delete();
+        return;
+    }
+    if ($path === '/channels/refresh' && $method === 'POST') {
+        require_perm('channels.manage');
+        csrf_check();
+        action_channel_refresh();
         return;
     }
     if ($path === '/settings' && $method === 'GET') {

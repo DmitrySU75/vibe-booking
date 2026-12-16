@@ -252,6 +252,41 @@ return [
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
+    "CREATE TABLE IF NOT EXISTS channel_rooms (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        channel_id INT UNSIGNED NOT NULL,
+        external_id VARCHAR(64) NOT NULL,
+        external_name VARCHAR(190) NOT NULL DEFAULT '',
+        room_type_id INT UNSIGNED NULL,
+        markup_percent DECIMAL(6,2) NOT NULL DEFAULT 0,
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        updated_at DATETIME NULL,
+        UNIQUE KEY uniq_channel_room (channel_id, external_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS channel_rates (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        channel_id INT UNSIGNED NOT NULL,
+        external_id VARCHAR(64) NOT NULL,
+        external_name VARCHAR(190) NOT NULL DEFAULT '',
+        room_type_id INT UNSIGNED NULL,
+        price_type VARCHAR(16) NOT NULL DEFAULT 'BASE',
+        markup_percent DECIMAL(6,2) NOT NULL DEFAULT 0,
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        updated_at DATETIME NULL,
+        UNIQUE KEY uniq_channel_rate (channel_id, external_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
+    "CREATE TABLE IF NOT EXISTS channel_sync_log (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        channel_id INT UNSIGNED NULL,
+        action VARCHAR(32) NOT NULL,
+        status VARCHAR(16) NOT NULL DEFAULT 'OK',
+        message VARCHAR(500) NOT NULL DEFAULT '',
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        KEY idx_channel_log (channel_id, id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+
     "CREATE TABLE IF NOT EXISTS bookings (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         code VARCHAR(16) NOT NULL UNIQUE,

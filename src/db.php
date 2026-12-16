@@ -352,7 +352,13 @@ function db_upgrade(PDO $pdo): void
             'location_id'     => "INT UNSIGNED NULL",
         ],
         'channels' => [
-            'location_id' => "INT UNSIGNED NULL",
+            'location_id'        => "INT UNSIGNED NULL",
+            'external_hotel_id'  => "VARCHAR(64) NOT NULL DEFAULT ''",
+            'sync_status'        => "VARCHAR(16) NOT NULL DEFAULT 'CONFIRMED'",
+            'booking_label'      => "VARCHAR(64) NOT NULL DEFAULT ''",
+            'price_type'         => "VARCHAR(16) NOT NULL DEFAULT 'BASE'",
+            'markup_percent'     => "DECIMAL(6,2) NOT NULL DEFAULT 0",
+            'rooms_synced_at'    => "DATETIME NULL",
         ],
         'rooms' => [
             'building'            => "VARCHAR(40) NOT NULL DEFAULT ''",
@@ -443,7 +449,13 @@ function db_upgrade(PDO $pdo): void
             'location_id'     => 'INTEGER NULL',
         ],
         'channels' => [
-            'location_id' => 'INTEGER NULL',
+            'location_id'       => 'INTEGER NULL',
+            'external_hotel_id' => "TEXT NOT NULL DEFAULT ''",
+            'sync_status'       => "VARCHAR(16) NOT NULL DEFAULT 'CONFIRMED'",
+            'booking_label'     => "TEXT NOT NULL DEFAULT ''",
+            'price_type'        => "VARCHAR(16) NOT NULL DEFAULT 'BASE'",
+            'markup_percent'    => 'NUMERIC NOT NULL DEFAULT 0',
+            'rooms_synced_at'   => 'DATETIME NULL',
         ],
         'rooms' => [
             'building'            => "TEXT NOT NULL DEFAULT ''",

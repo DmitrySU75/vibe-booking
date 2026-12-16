@@ -1268,6 +1268,113 @@ function action_channel_key(): void
     redirect('/channels');
 }
 
+/** Добавить в список каналы из справочника (Суточно, Островок, Kurortix, Яндекс, Bronevik, Ozon, M-Bron). */
+function action_channel_seed(): void
+{
+    $locationId = post_int('location_id') > 0 ? post_int('location_id') : null;
+    $added = channel_seed_catalog($locationId);
+    flash($added > 0 ? 'success' : 'info',
+        $added > 0 ? 'Добавлено каналов: ' . $added . '.' : 'Все каналы справочника уже есть в списке.');
+    redirect('/channels');
+}
+
+/** Настройки канала продаж: ID объекта, статус брони, метка источника, тип цены, наценка. */
+function action_channel_settings(): void
+{
+    $id = post_int('id');
+    if ($id <= 0) {
+        flash('error', 'Канал не найден.');
+        redirect('/channels');
+    }
+    channel_settings_save($id, [
+        'external_hotel_id' => post('external_hotel_id'),
+        'sync_status' => post('sync_status'),
+        'booking_label' => post('booking_label'),
+        'price_type' => post('price_type'),
+        'markup_percent' => post_float('markup_percent'),
+        'notes' => post('notes'),
+    ]);
+    channel_log_add($id, 'settings', 'OK', 'Сохранены настройки канала');
+    audit_write(['scope' => 'channel', 'action' => 'settings', 'entity_id' => $id, 'new_value' => post('external_hotel_id')]);
+    flash('success', 'Настройки канала сохранены.');
+    redirect('/channels#ch' . $id);
+}
+
+function action_channel_room_save(): void
+{
+    $channelId = post_int('channel_id');
+    $id = post_int('id');
+    try {
+        channel_room_save($id, $channelId, [
+            'external_id' => post('external_id'),
+            'external_name' => post('external_name'),
+            'room_type_id' => post_int('room_type_id'),
+            'markup_percent' => post_float('markup_percent'),
+            'active' => post('active') === '1',
+        ]);
+        channel_log_add($channelId, 'room_map', 'OK', $id > 0 ? 'Сопоставление номера изменено' : 'Добавлено сопоставление номера');
+        flash('success', 'Номер канала сохранён.');
+    } catch (Throwable $e) {
+        flash('error', $e->getMessage());
+    }
+    redirect('/channels#ch' . $channelId);
+}
+
+function action_channel_room_delete(): void
+{
+    $id = post_int('id');
+    $channelId = post_int('channel_id');
+    if ($id > 0) {
+        channel_room_delete($id);
+        channel_log_add($channelId, 'room_map', 'OK', 'Сопоставление номера удалено');
+        flash('success', 'Сопоставление номера удалено.');
+    }
+    redirect('/channels#ch' . $channelId);
+}
+
+function action_channel_rate_save(): void
+{
+    $channelId = post_int('channel_id');
+    $id = post_int('id');
+    try {
+        channel_rate_save($id, $channelId, [
+            'external_id' => post('external_id'),
+            'external_name' => post('external_name'),
+            'room_type_id' => post_int('room_type_id'),
+            'price_type' => post('price_type'),
+            'markup_percent' => post_float('markup_percent'),
+            'active' => post('active') === '1',
+        ]);
+        channel_log_add($channelId, 'rate_map', 'OK', $id > 0 ? 'Сопоставление тарифа изменено' : 'Добавлено сопоставление тарифа');
+        flash('success', 'Тариф канала сохранён.');
+    } catch (Throwable $e) {
+        flash('error', $e->getMessage());
+    }
+    redirect('/channels#ch' . $channelId);
+}
+
+function action_channel_rate_delete(): void
+{
+    $id = post_int('id');
+    $channelId = post_int('channel_id');
+    if ($id > 0) {
+        channel_rate_delete($id);
+        channel_log_add($channelId, 'rate_map', 'OK', 'Сопоставление тарифа удалено');
+        flash('success', 'Сопоставление тарифа удалено.');
+    }
+    redirect('/channels#ch' . $channelId);
+}
+
+/** Кнопки «Обновить номера», «Обновить тарифы», «Обновить доступность и цены». */
+function action_channel_refresh(): void
+{
+    $id = post_int('id');
+    $action = in_array(post('action'), ['rooms', 'rates', 'availability'], true) ? post('action') : 'availability';
+    $res = channel_refresh($id, $action);
+    flash($res['ok'] ? 'success' : 'error', $res['message']);
+    redirect('/channels#ch' . $id);
+}
+
 function action_settings_save(): void
 {
     if (post('section') === 'payment_module') {
