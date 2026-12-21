@@ -1,0 +1,270 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Пакетный импорт броней из Lite PMS с учётом лимитов API.
+ *
+ *   php bin/import_litepms_bookings.php                          # чтение: что нашлось (100 с начала)
+ *   php bin/import_litepms_bookings.php --limit=500               # чтение, 500 броней
+ *   php bin/import_litepms_bookings.php --from=2025-01-01         # чтение с даты
+ *   php bin/import_litepms_bookings.php --apply                   # запись в нашу базу
+ *
+ * По умолчанию ничего не пишется: скрипт только читает API и показывает отчёт.
+ * Ограничитель частоты (4/сек, 190/мин, 4900/час) и повтор на 429 работают
+ * внутри litepms_call(), поэтому обход страниц не превышает лимиты LitePMS.
+ *
+ * Каналы продаж не изменяются: импортированные брони помечаются источником
+ * LitePMS и привязываются к каналу MBron, если он есть, иначе к «Своему сайту».
+ */
+
+$config = require __DIR__ . '/../src/config.php';
+$GLOBALS['APP_CONFIG'] = $config;
+
+require __DIR__ . '/../src/http.php';
+require __DIR__ . '/../src/db.php';
+require __DIR__ . '/../src/auth.php';
+require __DIR__ . '/../src/audit.php';
+require __DIR__ . '/../src/companies.php';
+require __DIR__ . '/../src/settings.php';
+require __DIR__ . '/../src/scope.php';
+require __DIR__ . '/../src/group.php';
+require __DIR__ . '/../src/domain.php';
+require __DIR__ . '/../src/litepms.php';
+
+$opts = $argv ?? [];
+$arg = static function (string $name, ?string $default = null) use ($opts): ?string {
+    foreach ($opts as $one) {
+        if (str_starts_with((string)$one, '--' . $name . '=')) {
+            return substr((string)$one, strlen($name) + 3);
+        }
+    }
+    return $default;
+};
+
+$apply = in_array('--apply', $opts, true);
+$showFields = in_array('--show-fields', $opts, true);
+$limit = max(1, min(5000, (int)($arg('limit', '100') ?? 100)));
+$from = (string)($arg('from', '2000-01-01') ?? '2000-01-01');   // «с начала»
+$to = (string)($arg('to', date('Y-m-d')) ?? date('Y-m-d'));
+$type = (string)($arg('type', 'booking') ?? 'booking');
+
+if (!valid_date($from) || !valid_date($to) || $to < $from) {
+    fwrite(STDERR, "Неверный период: {$from} — {$to}\n");
+    exit(2);
+}
+if (!in_array($type, ['booking', 'stay', 'checkin', 'checkout'], true)) {
+    fwrite(STDERR, "Неверный тип поиска: {$type}\n");
+    exit(2);
+}
+if (!litepms_enabled()) {
+    fwrite(STDERR, "Не заданы LITEPMS_LOGIN и LITEPMS_HASH — читать нечего.\n");
+    fwrite(STDERR, "Ключи вписываются в config.local.php ('litepms' => ['login' => …, 'hash' => …])\n");
+    fwrite(STDERR, "или в переменные окружения LITEPMS_LOGIN и LITEPMS_HASH.\n");
+    exit(3);
+}
+
+echo "LitePMS: {$from} — {$to}, тип «{$type}», лимит {$limit} броней\n";
+echo $apply ? "Режим: ЗАПИСЬ в базу\n" : "Режим: только чтение (для записи добавьте --apply)\n";
+
+/**
+ * Значение брони по нескольким возможным именам полей LitePMS.
+ */
+$pick = static function (array $row, array $keys, string $default = ''): string {
+    foreach ($keys as $key) {
+        if (isset($row[$key]) && !is_array($row[$key]) && (string)$row[$key] !== '') {
+            return (string)$row[$key];
+        }
+    }
+    return $default;
+};
+
+$dateOf = static function (array $row, array $keys): ?string {
+    foreach ($keys as $key) {
+        $raw = (string)($row[$key] ?? '');
+        if ($raw === '') {
+            continue;
+        }
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})/', $raw, $m)) {
+            return $m[1];
+        }
+        $ts = strtotime($raw);
+        if ($ts !== false) {
+            return date('Y-m-d', $ts);
+        }
+    }
+    return null;
+};
+
+$collected = [];
+$page = 1;
+$pages = 1;
+$requests = 0;
+try {
+    do {
+        $res = litepms_call('searchBooking', [
+            'from_date' => $from,
+            'to_date' => $to,
+            'type' => $type,
+            'page' => $page,
+        ]);
+        $requests++;
+        $rows = $res['data'] ?? [];
+        if (!is_array($rows) || $rows === []) {
+            break;
+        }
+        foreach ($rows as $row) {
+            $collected[] = $row;
+            if (count($collected) >= $limit) {
+                break 2;
+            }
+        }
+        $pages = max(1, (int)($res['pages'] ?? 1));
+        $page++;
+    } while ($page <= $pages);
+} catch (Throwable $e) {
+    fwrite(STDERR, "Ошибка чтения: " . $e->getMessage() . "\n");
+    exit(4);
+}
+
+echo "Запросов к API: {$requests}; получено броней: " . count($collected) . "\n";
+
+if ($collected === []) {
+    echo "За этот период LitePMS не вернул броней.\n";
+    exit(0);
+}
+
+if ($showFields) {
+    echo "\nПоля первой брони (для сверки сопоставления):\n";
+    foreach (array_keys($collected[0]) as $key) {
+        $value = $collected[0][$key];
+        echo '  ' . $key . ' = ' . (is_scalar($value) ? (string)$value : json_encode($value, JSON_UNESCAPED_UNICODE)) . "\n";
+    }
+    echo "\n";
+}
+
+// Разбор и отчёт: что готово к записи.
+$mappedRoom = 0;
+$unmappedRoom = 0;
+$already = 0;
+$badDates = 0;
+$ready = [];
+foreach ($collected as $row) {
+    $externalId = $pick($row, ['id', 'booking_id', 'reservation_id', 'code']);
+    $dateIn = $dateOf($row, ['date_in', 'date_from', 'from_date', 'arrival', 'checkin', 'date_begin']);
+    $dateOut = $dateOf($row, ['date_out', 'date_to', 'to_date', 'departure', 'checkout', 'date_end']);
+    $extRoom = $pick($row, ['room_id', 'room', 'room_number', 'unit_id', 'apartment_id']);
+    $extType = $pick($row, ['category_id', 'room_type_id', 'type_id', 'category']);
+
+    if ($dateIn === null || $dateOut === null || $dateOut <= $dateIn) {
+        $badDates++;
+        continue;
+    }
+    if ($externalId !== '') {
+        $stmt = db()->prepare("SELECT COUNT(*) FROM import_map WHERE source = 'litepms' AND entity = 'booking' AND external_id = ?");
+        $stmt->execute([$externalId]);
+        if ((int)$stmt->fetchColumn() > 0) {
+            $already++;
+            continue;
+        }
+    }
+    $roomId = 0;
+    if ($extRoom !== '') {
+        $stmt = db()->prepare("SELECT local_id FROM import_map WHERE source = 'litepms' AND entity = 'room' AND external_id = ?");
+        $stmt->execute([$extRoom]);
+        $roomId = (int)$stmt->fetchColumn();
+    }
+    if ($roomId <= 0 && $extType !== '') {
+        $stmt = db()->prepare("SELECT local_id FROM import_map WHERE source = 'litepms' AND entity = 'room_type' AND external_id = ?");
+        $stmt->execute([$extType]);
+        $typeId = (int)$stmt->fetchColumn();
+        if ($typeId > 0) {
+            $stmt = db()->prepare('SELECT id FROM rooms WHERE room_type_id = ? ORDER BY id LIMIT 1');
+            $stmt->execute([$typeId]);
+            $roomId = (int)$stmt->fetchColumn();
+        }
+    }
+    if ($roomId > 0) {
+        $mappedRoom++;
+    } else {
+        $unmappedRoom++;
+    }
+    $ready[] = [
+        'external_id' => $externalId,
+        'date_in' => $dateIn,
+        'date_out' => $dateOut,
+        'room_id' => $roomId,
+        'guest' => $pick($row, ['guest_name', 'fio', 'name', 'client_name', 'customer']),
+        'phone' => $pick($row, ['phone', 'guest_phone', 'client_phone', 'tel']),
+        'email' => $pick($row, ['email', 'guest_email', 'client_email']),
+        'sum' => (float)$pick($row, ['sum', 'total', 'price', 'amount', 'cost'], '0'),
+    ];
+}
+
+echo "Готовы к записи: " . count($ready) . " (номер сопоставлен: {$mappedRoom}, без сопоставления: {$unmappedRoom})\n";
+echo "Уже импортированы ранее: {$already}; пропущены из-за дат: {$badDates}\n";
+
+if (!$apply) {
+    echo "\nПроверочный прогон завершён: база не изменена.\n";
+    exit(0);
+}
+
+$created = 0;
+$failed = [];
+$channelId = null;
+$stmt = db()->prepare("SELECT id FROM channels WHERE code = 'LITEPMS' LIMIT 1");
+$stmt->execute();
+$channelId = (int)$stmt->fetchColumn() ?: null;
+
+foreach ($ready as $item) {
+    if ((int)$item['room_id'] <= 0) {
+        $failed[] = $item['external_id'] . ': не сопоставлен номер';
+        continue;
+    }
+    $guestId = null;
+    if ($item['guest'] !== '' || $item['phone'] !== '') {
+        $parts = preg_split('/\s+/u', trim($item['guest'])) ?: [];
+        $guestId = guest_save(null, [
+            'last_name' => $parts[0] ?? $item['guest'],
+            'first_name' => $parts[1] ?? '',
+            'phone' => $item['phone'],
+            'email' => $item['email'],
+            'note' => 'Импорт из LitePMS',
+        ]);
+    }
+    $result = booking_create([
+        'room_id' => (int)$item['room_id'],
+        'date_in' => $item['date_in'],
+        'date_out' => $item['date_out'],
+        'adults' => 2,
+        'children' => 0,
+        'guest_id' => $guestId,
+        'status' => 'CONFIRMED',
+        'source' => 'LITEPMS',
+        'channel_id' => $channelId,
+        'total' => $item['sum'] > 0 ? $item['sum'] : null,
+        'comment' => 'Импорт из LitePMS, бронь ' . $item['external_id'],
+        'created_by' => 'Импорт LitePMS',
+    ]);
+    if (!$result['ok']) {
+        $failed[] = $item['external_id'] . ': ' . (string)($result['error'] ?? 'не создана');
+        continue;
+    }
+    $localId = (int)$result['id'];
+    if ($item['external_id'] !== '') {
+        db()->prepare('INSERT INTO import_map (source, entity, external_id, local_id, updated_at)
+            VALUES (?,?,?,?,NOW())')->execute(['litepms', 'booking', $item['external_id'], $localId]);
+    }
+    $created++;
+}
+
+echo "\nСоздано броней: {$created}\n";
+if ($failed) {
+    echo "Не создано: " . count($failed) . "\n";
+    foreach (array_slice($failed, 0, 20) as $line) {
+        echo '  - ' . $line . "\n";
+    }
+    if (count($failed) > 20) {
+        echo '  … ещё ' . (count($failed) - 20) . "\n";
+    }
+}
+echo "Лимиты LitePMS (остатки): " . json_encode(litepms_remaining(), JSON_UNESCAPED_UNICODE) . "\n";

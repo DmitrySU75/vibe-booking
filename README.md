@@ -110,6 +110,41 @@ config.local.php локальная конфигурация (в git не поп
 | `APP_ALLOW_LOCAL_LOGIN` | `1` — разрешить вход по логину и паролю (обязательно вне платформы VibeCode) |
 | `PORT` | порт встроенного сервера (`start.sh`, по умолчанию 3000) |
 
+### Ключи LitePMS и импорт броней
+
+Доступ к API Lite PMS задаётся парой логин + hash — двумя способами на выбор:
+
+1. **`config.local.php`** в корне проекта (файл вне git) — блок `litepms`:
+
+```php
+return [
+    'litepms' => [
+        'login' => 'ваш-логин',
+        'hash'  => 'ваш-hash',
+    ],
+];
+```
+
+2. **Переменные окружения** (удобно для cron и контейнера):
+`LITEPMS_LOGIN` и `LITEPMS_HASH`.
+
+Если переменные окружения не заданы, читается блок `litepms` из `config.local.php`.
+
+Импорт броней — только чтение по умолчанию:
+
+```
+php bin/import_litepms_bookings.php                    # 100 броней с начала, без записи
+php bin/import_litepms_bookings.php --limit=500        # сколько прочитать
+php bin/import_litepms_bookings.php --from=2025-01-01  # с даты
+php bin/import_litepms_bookings.php --show-fields      # показать поля первой брони
+php bin/import_litepms_bookings.php --apply            # записать в нашу базу
+```
+
+Ограничитель держит лимиты LitePMS (4/сек, 190/мин, 4900/час), повторяет запрос
+на `429` с учётом `Retry-After` и сохраняет остатки из заголовков
+`x-ratelimit-remaining-*` в `storage/litepms-rate.json`. Текущее состояние и
+журнал срабатываний — там же и в `storage/litepms-rate.log`.
+
 Каталог `storage/` должен быть доступен веб-серверу на запись — туда пишутся
 `app.log`, иконки удобств и файловая база. Минимально: `chown -R <user>:www-data storage`
 и `chmod -R 770 storage`.
