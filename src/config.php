@@ -134,8 +134,24 @@ if (is_file($configFile) && is_readable($configFile)) {
         }
         foreach (($local['app'] ?? []) as $key => $value) {
             if (is_string($key)) {
+                // storage_dir из серверного конфига локально указывает на несуществующий
+                // путь: берём его, только если каталог (или его родитель) доступен,
+                // иначе остаётся стандартный storage/ проекта.
+                if ($key === 'storage_dir' && is_string($value) && $value !== '') {
+                    $usable = is_dir($value) || is_dir(dirname($value));
+                    if (!$usable) {
+                        continue;
+                    }
+                }
                 $config[$key] = $value;
             }
+        }
+        // Ключи LitePMS можно держать в config.local.php, как и доступы к базе.
+        if (isset($local['litepms']) && is_array($local['litepms'])) {
+            $config['litepms'] = array_merge((array)($config['litepms'] ?? []), $local['litepms']);
+        }
+        if (isset($local['litepms_limits']) && is_array($local['litepms_limits'])) {
+            $config['litepms_limits'] = array_merge((array)($config['litepms_limits'] ?? []), $local['litepms_limits']);
         }
     }
 }
