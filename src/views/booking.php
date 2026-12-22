@@ -76,6 +76,14 @@
             <dt>Даты</dt><dd class="mono"><?= e(dd((string)$b['date_in'])) ?><?= ($b['kind'] ?? 'NIGHT') === 'HOUR' ? '' : ' → ' . e(dd((string)$b['date_out'])) ?></dd>
             <?php if (($b['kind'] ?? 'NIGHT') !== 'HOUR'): ?><dt>Ночей</dt><dd><?= (int)$nights ?></dd><?php endif; ?>
             <dt>Гостей</dt><dd><?= (int)$b['adults'] ?> взр.<?= (int)$b['children'] ? ' · ' . (int)$b['children'] . ' дет.' : '' ?></dd>
+            <?php
+            $lodgingTotal = (float)($b['lodging_total'] ?? 0);
+            if ($lodgingTotal <= 0) {
+                // Старые брони: в total лежало только проживание.
+                $lodgingTotal = max(0.0, (float)$b['total'] - (float)($servicesSum ?? 0));
+            }
+            ?>
+            <dt>Проживание</dt><dd><?= e(money($lodgingTotal)) ?></dd>
             <dt>Сумма</dt><dd><b><?= e(money((float)$b['total'])) ?></b>
                 <?php if (!empty($profile['currency']) && (string)$profile['currency'] !== 'RUB'): ?>
                     <span class="muted">· валюта объекта: <?= e((string)$profile['currency']) ?></span>

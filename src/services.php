@@ -181,4 +181,15 @@ function booking_services_replace(int $bookingId, array $rows): void
         $ins->execute([$bookingId, $sid, (string)$service['name'], (string)$service['price_type'],
             $qty, (float)$service['price'], $amount]);
     }
+
+    // Итог брони = проживание + все услуги. Скидка к услугам не применяется,
+    // поэтому стоимость проживания берём из lodging_total (со скидкой и доп. местом).
+    $lodging = (float)($booking['lodging_total'] ?? 0);
+    if ($lodging <= 0 && (float)($booking['total'] ?? 0) > 0) {
+        // Старые брони без lodging_total: считаем, что в total только проживание.
+        $lodging = (float)$booking['total'];
+    }
+    $sum = booking_services_total($bookingId);
+    db()->prepare('UPDATE bookings SET lodging_total = ?, total = ?, updated_at = NOW() WHERE id = ?')
+        ->execute([round($lodging, 2), round($lodging + $sum, 2), $bookingId]);
 }

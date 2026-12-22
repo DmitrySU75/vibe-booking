@@ -140,6 +140,13 @@ $mapService = static function (array $row): array {
     return ['name' => $name, 'qty' => $qty, 'price' => $price, 'amount' => $amount, 'service_id' => $serviceId];
 };
 
+/** Пересчитать итог брони: проживание (lodging_total) + все услуги. */
+$recalcTotal = static function (int $bookingId): void {
+    db()->prepare('UPDATE bookings SET total = ROUND(lodging_total + COALESCE(
+        (SELECT SUM(amount) FROM booking_services WHERE booking_id = ?), 0), 2) WHERE id = ?')
+        ->execute([$bookingId, $bookingId]);
+};
+
 $collected = [];
 $page = 1;
 $pages = 1;
@@ -359,6 +366,8 @@ if ($servicesOnly) {
                 ]);
             }
         }
+        // Итог брони пересчитываем сразу: проживание + услуги.
+        $recalcTotal($row['local_id']);
     }
 
     printf("Броней с услугами: %d из %d; услуг: %d на сумму %s ₽\n",
@@ -456,6 +465,8 @@ foreach ($ready as $item) {
             echo '  ! услуги ' . $item['external_id'] . ': ' . $e->getMessage() . "\n";
         }
     }
+    // Итог = проживание + услуги: услуги могли добавиться только что.
+    $recalcTotal($localId);
     $created++;
 }
 

@@ -1572,7 +1572,7 @@ function booking_create(array $data, bool $managed = false): array
         $columns = [
             'code', 'group_code', 'group_id', 'object_id', 'room_id', 'room_type_id', 'guest_id',
             'date_in', 'date_out', 'kind', 'time_from', 'time_to', 'adults', 'children',
-            'status', 'total', 'prepaid', 'prepay_required', 'prepay_due_at',
+            'status', 'lodging_total', 'total', 'prepaid', 'prepay_required', 'prepay_due_at',
             'source', 'channel_id', 'external_id', 'roistat_visit', 'comment', 'created_by',
             'company_id', 'payment_method_id', 'bank_account_id',
             'tax_rate', 'tax_amount', 'tariff_id',
@@ -1595,6 +1595,7 @@ function booking_create(array $data, bool $managed = false): array
             max(1, (int)($data['adults'] ?? 1)),
             max(0, (int)($data['children'] ?? 0)),
             $status,
+            $total,
             $total,
             0,
             $prepay,
@@ -1752,6 +1753,10 @@ function booking_update(int $id, array $data, string $user): array
 
         // Предоплата пересчитывается вместе с суммой и датами, иначе бронь живёт по старым правилам.
         $type = room_type_get($typeId);
+        // $total здесь — стоимость проживания; услуги добавляются к итогу отдельно.
+        $lodgingTotal = $total;
+        $servicesSum = function_exists('booking_services_total') ? booking_services_total($id) : 0.0;
+        $total = round($lodgingTotal + $servicesSum, 2);
         $prepay = prepay_for_type($type, $total);
         $paid = booking_paid($id);
         $status = (string)($data['status'] ?? $current['status']);
@@ -1766,7 +1771,7 @@ function booking_update(int $id, array $data, string $user): array
         }
 
         $stmt = $pdo->prepare('UPDATE bookings SET room_id = ?, room_type_id = ?, date_in = ?, date_out = ?,
-            kind = ?, time_from = ?, time_to = ?, adults = ?, children = ?, total = ?,
+            kind = ?, time_from = ?, time_to = ?, adults = ?, children = ?, lodging_total = ?, total = ?,
             prepay_required = ?, prepay_due_at = ?, comment = ?, status = ?, guest_id = ?, updated_at = NOW()
             WHERE id = ?');
         $stmt->execute([
@@ -1779,6 +1784,7 @@ function booking_update(int $id, array $data, string $user): array
             $timeTo,
             max(1, (int)($data['adults'] ?? $current['adults'])),
             max(0, (int)($data['children'] ?? $current['children'])),
+            $lodgingTotal,
             $total,
             $prepay,
             $prepayDueAt,

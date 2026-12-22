@@ -304,6 +304,7 @@ return [
         adults TINYINT UNSIGNED NOT NULL DEFAULT 1,
         children TINYINT UNSIGNED NOT NULL DEFAULT 0,
         status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+        lodging_total DECIMAL(12,2) NOT NULL DEFAULT 0,
         total DECIMAL(12,2) NOT NULL DEFAULT 0,
         tax_rate DECIMAL(5,2) NOT NULL DEFAULT 0,
         tax_amount DECIMAL(12,2) NOT NULL DEFAULT 0,
