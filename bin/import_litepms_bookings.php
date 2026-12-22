@@ -42,6 +42,7 @@ $arg = static function (string $name, ?string $default = null) use ($opts): ?str
 };
 
 $apply = in_array('--apply', $opts, true);
+$paymentsOnly = in_array('--payments', $opts, true);
 $showFields = in_array('--show-fields', $opts, true);
 $limit = max(1, min(5000, (int)($arg('limit', '100') ?? 100)));
 $from = (string)($arg('from', '2000-01-01') ?? '2000-01-01');   // «с начала»
@@ -148,6 +149,7 @@ $unmappedRoom = 0;
 $already = 0;
 $badDates = 0;
 $ready = [];
+$existingRows = [];
 foreach ($collected as $row) {
     $externalId = $pick($row, ['id', 'booking_id', 'reservation_id', 'code']);
     $dateIn = $dateOf($row, ['date_in', 'date_from', 'from_date', 'arrival', 'checkin', 'date_begin']);
@@ -160,10 +162,17 @@ foreach ($collected as $row) {
         continue;
     }
     if ($externalId !== '') {
-        $stmt = db()->prepare("SELECT COUNT(*) FROM import_map WHERE source = 'litepms' AND entity = 'booking' AND external_id = ?");
+        $stmt = db()->prepare("SELECT local_id FROM import_map WHERE source = 'litepms' AND entity = 'booking' AND external_id = ?");
         $stmt->execute([$externalId]);
-        if ((int)$stmt->fetchColumn() > 0) {
+        $existingLocalId = (int)$stmt->fetchColumn();
+        if ($existingLocalId > 0) {
             $already++;
+            $existingRows[] = [
+                'external_id' => $externalId,
+                'local_id' => $existingLocalId,
+                'payed' => (float)$pick($row, ['payed', 'paid', 'payment', 'prepay'], '0'),
+                'sum' => (float)$pick($row, ['sum', 'total', 'price', 'amount', 'cost'], '0'),
+            ];
             continue;
         }
     }
@@ -197,11 +206,51 @@ foreach ($collected as $row) {
         'phone' => $pick($row, ['phone', 'guest_phone', 'client_phone', 'tel']),
         'email' => $pick($row, ['email', 'guest_email', 'client_email']),
         'sum' => (float)$pick($row, ['sum', 'total', 'price', 'amount', 'cost'], '0'),
+        'payed' => (float)$pick($row, ['payed', 'paid', 'payment', 'prepay'], '0'),
     ];
 }
 
 echo "Готовы к записи: " . count($ready) . " (номер сопоставлен: {$mappedRoom}, без сопоставления: {$unmappedRoom})\n";
 echo "Уже импортированы ранее: {$already}; пропущены из-за дат: {$badDates}\n";
+
+// Режим «только оплаты»: обновляет prepaid у уже импортированных броней.
+if ($paymentsOnly) {
+    $withPayed = 0;
+    $payedSum = 0.0;
+    $toUpdate = [];
+    foreach ($existingRows as $row) {
+        if ($row['payed'] <= 0) {
+            continue;
+        }
+        $withPayed++;
+        $payedSum += $row['payed'];
+        $stmt = db()->prepare('SELECT total, prepaid FROM bookings WHERE id = ?');
+        $stmt->execute([$row['local_id']]);
+        $local = $stmt->fetch();
+        if (!$local) {
+            continue;
+        }
+        $target = round(min($row['payed'], max((float)$local['total'], $row['sum'])), 2);
+        if (abs((float)$local['prepaid'] - $target) > 0.005) {
+            $toUpdate[] = ['id' => $row['local_id'], 'prepaid' => $target, 'external_id' => $row['external_id']];
+        }
+    }
+    printf("Из %d импортированных оплачено в LitePMS: %d на сумму %s ₽\n",
+        count($existingRows), $withPayed, number_format($payedSum, 2, '.', ' '));
+    printf("К обновлению суммы оплаты: %d\n", count($toUpdate));
+    if (!$apply) {
+        echo "\nПроверочный прогон завершён: база не изменена.\n";
+        exit(0);
+    }
+    $upd = db()->prepare('UPDATE bookings SET prepaid = ?, updated_at = NOW() WHERE id = ?');
+    $done = 0;
+    foreach ($toUpdate as $item) {
+        $upd->execute([$item['prepaid'], $item['id']]);
+        $done++;
+    }
+    echo "Обновлено броней: {$done}\n";
+    exit(0);
+}
 
 if (!$apply) {
     echo "\nПроверочный прогон завершён: база не изменена.\n";
@@ -242,6 +291,10 @@ foreach ($ready as $item) {
         'source' => 'LITEPMS',
         'channel_id' => $channelId,
         'total' => $item['sum'] > 0 ? $item['sum'] : null,
+        // Сколько гость уже заплатил в LitePMS (поле payed), но не больше суммы брони.
+        'prepaid' => $item['payed'] > 0
+            ? min($item['payed'], $item['sum'] > 0 ? $item['sum'] : $item['payed'])
+            : 0,
         'comment' => 'Импорт из LitePMS, бронь ' . $item['external_id'],
         'created_by' => 'Импорт LitePMS',
     ]);
@@ -250,6 +303,12 @@ foreach ($ready as $item) {
         continue;
     }
     $localId = (int)$result['id'];
+    // booking_create всегда пишет prepaid = 0, поэтому сумму оплаты ставим отдельно.
+    if ((float)$item['payed'] > 0) {
+        $paid = min((float)$item['payed'], (float)($item['sum'] > 0 ? $item['sum'] : $item['payed']));
+        db()->prepare('UPDATE bookings SET prepaid = ?, updated_at = NOW() WHERE id = ?')
+            ->execute([round($paid, 2), $localId]);
+    }
     if ($item['external_id'] !== '') {
         db()->prepare('INSERT INTO import_map (source, entity, external_id, local_id, updated_at)
             VALUES (?,?,?,?,NOW())')->execute(['litepms', 'booking', $item['external_id'], $localId]);
