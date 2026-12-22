@@ -445,3 +445,17 @@ function litepms_bookings(string $from, string $to, string $type = 'booking'): a
         'type' => $type,
     ]);
 }
+
+/**
+ * Услуги конкретной брони: метод getBookingServices (id — ID брони в LitePMS).
+ * Возвращает список услуг брони; пустой список, если услуг нет.
+ */
+function litepms_booking_services(int $bookingId): array
+{
+    if ($bookingId <= 0) {
+        return [];
+    }
+    $res = litepms_call('getBookingServices', ['id' => $bookingId]);
+    $rows = $res['data'] ?? [];
+    return is_array($rows) ? array_values(array_filter($rows, 'is_array')) : [];
+}

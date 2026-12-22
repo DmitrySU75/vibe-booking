@@ -43,6 +43,7 @@ $arg = static function (string $name, ?string $default = null) use ($opts): ?str
 
 $apply = in_array('--apply', $opts, true);
 $paymentsOnly = in_array('--payments', $opts, true);
+$servicesOnly = in_array('--services', $opts, true);
 $showFields = in_array('--show-fields', $opts, true);
 $limit = max(1, min(5000, (int)($arg('limit', '100') ?? 100)));
 $from = (string)($arg('from', '2000-01-01') ?? '2000-01-01');   // «с начала»
@@ -263,8 +264,119 @@ if ($paymentsOnly) {
     exit(0);
 }
 
-if (!$apply) {
+if (!$apply && !$servicesOnly) {
     echo "\nПроверочный прогон завершён: база не изменена.\n";
+    exit(0);
+}
+
+// Режим «только услуги»: тянет услуги каждой брони методом getBookingServices.
+if ($servicesOnly) {
+    $mapService = static function (array $row): array {
+        $name = '';
+        foreach (['name', 'title', 'service_name', 'service', 'title_service'] as $k) {
+            if (isset($row[$k]) && is_scalar($row[$k]) && (string)$row[$k] !== '') {
+                $name = (string)$row[$k];
+                break;
+            }
+        }
+        $qty = 1;
+        foreach (['qty', 'count', 'quantity', 'persons'] as $k) {
+            if (isset($row[$k]) && is_numeric($row[$k]) && (float)$row[$k] > 0) {
+                $qty = max(1, (int)$row[$k]);
+                break;
+            }
+        }
+        $price = 0.0;
+        foreach (['price', 'cost', 'rate', 'service_price'] as $k) {
+            if (isset($row[$k]) && is_numeric($row[$k])) {
+                $price = (float)$row[$k];
+                break;
+            }
+        }
+        $amount = 0.0;
+        foreach (['sum', 'amount', 'total', 'service_sum', 'price_total'] as $k) {
+            if (isset($row[$k]) && is_numeric($row[$k]) && (float)$row[$k] != 0.0) {
+                $amount = (float)$row[$k];
+                break;
+            }
+        }
+        if ($amount == 0.0 && $price > 0) {
+            $amount = $price * $qty;
+        }
+        $serviceId = 0;
+        foreach (['service_id', 'id'] as $k) {
+            if (isset($row[$k]) && is_numeric($row[$k])) {
+                $serviceId = (int)$row[$k];
+                break;
+            }
+        }
+        return ['name' => $name, 'qty' => $qty, 'price' => $price, 'amount' => $amount, 'service_id' => $serviceId];
+    };
+
+    $withServices = 0;
+    $servicesTotal = 0;
+    $servicesSum = 0.0;
+    $sample = null;
+    $errors = 0;
+    $del = db()->prepare('DELETE FROM booking_services WHERE booking_id = ?');
+    $ins = db()->prepare('INSERT INTO booking_services (booking_id, service_id, name, qty, price, amount)
+        VALUES (?,?,?,?,?,?)');
+
+    foreach ($existingRows as $row) {
+        if ($row['external_id'] === '' || !ctype_digit((string)$row['external_id'])) {
+            continue;
+        }
+        try {
+            $list = litepms_booking_services((int)$row['external_id']);
+        } catch (Throwable $e) {
+            $errors++;
+            echo '  ! ' . $row['external_id'] . ': ' . $e->getMessage() . "\n";
+            continue;
+        }
+        if (!$list) {
+            continue;
+        }
+        $withServices++;
+        if ($sample === null) {
+            $sample = $list[0];
+        }
+        if ($apply) {
+            $del->execute([$row['local_id']]);
+        }
+        foreach ($list as $service) {
+            $m = $mapService($service);
+            $servicesTotal++;
+            $servicesSum += $m['amount'];
+            if ($apply) {
+                $ins->execute([
+                    $row['local_id'],
+                    $m['service_id'] > 0 ? $m['service_id'] : null,
+                    mb_substr($m['name'], 0, 120),
+                    $m['qty'],
+                    round($m['price'], 2),
+                    round($m['amount'], 2),
+                ]);
+            }
+        }
+    }
+
+    printf("Броней с услугами: %d из %d; услуг: %d на сумму %s ₽\n",
+        $withServices, count($existingRows), $servicesTotal, number_format($servicesSum, 2, '.', ' '));
+    if ($errors > 0) {
+        echo "Ошибок запроса: {$errors}\n";
+    }
+    if ($sample !== null) {
+        echo "Поля первой услуги:\n";
+        foreach (array_keys($sample) as $key) {
+            $value = $sample[$key];
+            echo '  ' . $key . ' = ' . (is_scalar($value) ? (string)$value : json_encode($value, JSON_UNESCAPED_UNICODE)) . "\n";
+        }
+    }
+    if (!$apply) {
+        echo "\nПроверочный прогон завершён: база не изменена.\n";
+        exit(0);
+    }
+    echo "Записано услуг: {$servicesTotal}\n";
     exit(0);
 }
 
