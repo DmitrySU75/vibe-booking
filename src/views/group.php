@@ -177,6 +177,26 @@ $stageStatus = function_exists('b24_group_stage_status')
 </details>
 <?php endif; ?>
 
+<?php if (can('booking.edit') && $isActive): ?>
+<details class="accordion-item">
+    <summary class="accordion-head">Добавить существующую бронь</summary>
+    <div class="accordion-body">
+        <form method="post" action="/groups/<?= (int)$group['id'] ?>/attach">
+            <?= csrf_field() ?>
+            <div class="form-grid">
+                <label>Код брони
+                    <input name="booking_ref" required placeholder="B07A7C7">
+                </label>
+            </div>
+            <div class="actions">
+                <button class="btn" type="submit">Добавить в группу</button>
+                <span class="muted">Бронь должна быть ещё не в группе; даты и актив не меняются.</span>
+            </div>
+        </form>
+    </div>
+</details>
+<?php endif; ?>
+
 <?php if (can('booking.cancel') && $isActive): ?>
 <details class="accordion-item">
     <summary class="accordion-head">Отмена заявки</summary>

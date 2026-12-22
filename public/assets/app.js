@@ -174,6 +174,42 @@
     });
 })();
 
+/* Массовый выбор броней и объединение в группу */
+(function () {
+    var bar = document.getElementById('bulk-group');
+    if (!bar) {
+        return;
+    }
+    var picks = Array.prototype.slice.call(document.querySelectorAll('.bulk-pick'));
+    var all = document.querySelector('[data-check-all]');
+    var counter = bar.querySelector('[data-bulk-count]');
+
+    function sync() {
+        var n = picks.filter(function (p) { return p.checked; }).length;
+        if (counter) {
+            counter.textContent = String(n);
+        }
+        bar.classList.toggle('is-hidden', n === 0);
+        if (all) {
+            all.checked = n > 0 && n === picks.length;
+            all.indeterminate = n > 0 && n < picks.length;
+        }
+    }
+
+    picks.forEach(function (p) { p.addEventListener('change', sync); });
+    if (all) {
+        all.addEventListener('change', function () {
+            picks.forEach(function (p) { p.checked = all.checked; });
+            sync();
+        });
+    }
+    // Клик по строке-ссылке не должен срабатывать на чекбоксе.
+    picks.forEach(function (p) {
+        p.addEventListener('click', function (e) { e.stopPropagation(); });
+    });
+    sync();
+})();
+
 // Часовая сетка шахматки: клик по свободному часу открывает бронь с временем
 (function () {
     document.addEventListener('click', function (event) {

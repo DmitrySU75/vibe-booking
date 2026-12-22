@@ -128,6 +128,19 @@
                 </dd>
             <?php endif; ?>
             <dt>Источник</dt><dd><?= e($GLOBALS['APP_CONFIG']['sources'][$b['source']] ?? $b['source']) ?></dd>
+            <?php if ((int)($b['group_id'] ?? 0) > 0): ?>
+                <dt>Группа</dt>
+                <dd>
+                    <a href="/groups/<?= (int)$b['group_id'] ?>"><?= e((string)$b['group_code']) ?></a>
+                    <?php if (can('booking.edit')): ?>
+                        <form method="post" action="/booking/<?= (int)$b['id'] ?>/detach-group"
+                              class="inline-form" onsubmit="return confirm('Вывести бронь из группы?');">
+                            <?= csrf_field() ?>
+                            <button class="btn btn-sm btn-ghost" type="submit">Вывести из группы</button>
+                        </form>
+                    <?php endif; ?>
+                </dd>
+            <?php endif; ?>
             <?php if (!empty($b['comment'])): ?><dt>Комментарий</dt><dd><?= e($b['comment']) ?></dd><?php endif; ?>
         </dl>
     </section>

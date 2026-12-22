@@ -243,6 +243,58 @@ function action_group_item_remove(int $groupId): void
 /**
  * Пакетная проверка доступности для корзины: какие активы свободны на период.
  */
+function action_bookings_group(): void
+{
+    $ids = array_values(array_filter(
+        array_map('intval', (array)($_POST['ids'] ?? [])),
+        static fn (int $id): bool => $id > 0
+    ));
+    $back = (string)($_POST['back'] ?? '/bookings');
+    if ($back === '' || $back[0] !== '/') {
+        $back = '/bookings';
+    }
+    if (count($ids) < 2) {
+        flash('error', 'Отметьте не меньше двух броней, чтобы объединить их в группу.');
+        redirect($back);
+    }
+
+    $in = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = db()->prepare('SELECT * FROM bookings WHERE id IN (' . $in . ')');
+    $stmt->execute($ids);
+    foreach ($stmt->fetchAll() as $booking) {
+        if (!booking_in_scope($booking)) {
+            flash('error', 'Среди выбранных есть бронь из другой локации — объединение отменено.');
+            redirect($back);
+        }
+    }
+
+    $res = group_create_from_bookings($ids, user_label(), trim(post('comment')));
+    if (!$res['ok']) {
+        flash('error', (string)$res['error']);
+        redirect($back);
+    }
+    flash('ok', 'Группа ' . $res['code'] . ' создана из ' . count($ids) . ' броней.');
+    redirect('/groups/' . (int)$res['group_id']);
+}
+
+function action_booking_detach_group(int $bookingId): void
+{
+    booking_guard_action($bookingId);
+    $res = group_detach_booking($bookingId, user_label());
+    flash($res['ok'] ? 'ok' : 'error', $res['ok'] ? 'Бронь выведена из группы.' : (string)$res['error']);
+    redirect('/booking/' . $bookingId);
+}
+
+function action_group_attach(int $groupId): void
+{
+    group_guard_action($groupId);
+    $res = group_attach_booking($groupId, (string)post('booking_ref'), user_label());
+    flash($res['ok'] ? 'ok' : 'error', $res['ok']
+        ? 'Бронь ' . $res['code'] . ' добавлена в группу.'
+        : (string)$res['error']);
+    redirect('/groups/' . $groupId);
+}
+
 function api_group_availability(): void
 {
     $kind = q('kind') === 'hour' ? 'HOUR' : 'NIGHT';

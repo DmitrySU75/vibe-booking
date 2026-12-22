@@ -327,6 +327,12 @@ function dispatch(string $method, string $path): void
         action_group_item_remove((int)$m[1]);
         return;
     }
+    if (preg_match('#^/groups/(\d+)/attach$#', $path, $m) && $method === 'POST') {
+        require_perm('booking.edit');
+        csrf_check();
+        action_group_attach((int)$m[1]);
+        return;
+    }
     if ($path === '/booking/new' && $method === 'GET') {
         require_perm('booking.create');
         page_booking_new();
@@ -364,6 +370,18 @@ function dispatch(string $method, string $path): void
         require_perm('booking.edit');
         csrf_check();
         action_booking_status((int)$m[1]);
+        return;
+    }
+    if ($path === '/bookings/group' && $method === 'POST') {
+        require_perm('booking.edit');
+        csrf_check();
+        action_bookings_group();
+        return;
+    }
+    if (preg_match('#^/booking/(\d+)/detach-group$#', $path, $m) && $method === 'POST') {
+        require_perm('booking.edit');
+        csrf_check();
+        action_booking_detach_group((int)$m[1]);
         return;
     }
     if (preg_match('#^/booking/(\d+)/services$#', $path, $m) && $method === 'POST') {

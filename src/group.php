@@ -770,6 +770,153 @@ function group_remove_item(int $groupId, int $bookingId, string $user): array
     return ['ok' => true];
 }
 
+/**
+ * Ручная группировка: собирает группу из уже существующих броней.
+ * Автоматическое правило (один объект, одинаковые даты) здесь не требуется —
+ * менеджер сам решает, что считать групповым заездом.
+ */
+function group_create_from_bookings(array $bookingIds, string $user, string $comment = ''): array
+{
+    $ids = array_values(array_unique(array_filter(
+        array_map('intval', $bookingIds),
+        static fn (int $id): bool => $id > 0
+    )));
+    if (count($ids) < 2) {
+        return ['ok' => false, 'error' => 'Выберите не меньше двух броней.'];
+    }
+
+    $in = implode(',', array_fill(0, count($ids), '?'));
+    $stmt = db()->prepare('SELECT * FROM bookings WHERE id IN (' . $in . ') ORDER BY date_in, id');
+    $stmt->execute($ids);
+    $items = $stmt->fetchAll();
+    if (count($items) !== count($ids)) {
+        return ['ok' => false, 'error' => 'Часть выбранных броней не найдена.'];
+    }
+
+    $dateIn = null;
+    $dateOut = null;
+    $adults = 0;
+    $children = 0;
+    $kind = 'NIGHT';
+    $locationIds = [];
+    foreach ($items as $item) {
+        if ((int)($item['group_id'] ?? 0) > 0) {
+            return ['ok' => false, 'error' => 'Бронь ' . $item['code'] . ' уже в группе.'];
+        }
+        if ((string)$item['status'] === 'CANCELLED') {
+            return ['ok' => false, 'error' => 'Бронь ' . $item['code'] . ' отменена.'];
+        }
+        $dateIn = $dateIn === null || (string)$item['date_in'] < $dateIn ? (string)$item['date_in'] : $dateIn;
+        $dateOut = $dateOut === null || (string)$item['date_out'] > $dateOut ? (string)$item['date_out'] : $dateOut;
+        $adults += (int)$item['adults'];
+        $children += (int)$item['children'];
+        if ((string)$item['kind'] !== 'NIGHT') {
+            $kind = (string)$item['kind'];
+        }
+    }
+
+    $pdo = db();
+    $objectIds = array_values(array_unique(array_map(static fn (array $i): int => (int)$i['object_id'], $items)));
+    if (count($objectIds) === 1) {
+        $loc = $pdo->prepare('SELECT location_id FROM objects WHERE id = ?');
+        $loc->execute([$objectIds[0]]);
+        $found = $loc->fetchColumn();
+        if ($found !== false && $found !== null) {
+            $locationIds[] = (int)$found;
+        }
+    }
+
+    $code = group_code();
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('INSERT INTO booking_groups
+            (code, location_id, date_in, date_out, kind, adults, children, status, total,
+             discount_pct, source, comment, created_by, created_at)
+            VALUES (?,?,?,?,?,?,?,?,0,0,?,?,?,NOW())')
+            ->execute([
+                $code,
+                $locationIds[0] ?? null,
+                $dateIn,
+                $dateOut,
+                $kind,
+                max(1, $adults),
+                $children,
+                'CONFIRMED',
+                'MANUAL',
+                trim('Ручная группировка. ' . $comment),
+                $user,
+            ]);
+        $groupId = (int)$pdo->lastInsertId();
+        $bind = $pdo->prepare('UPDATE bookings SET group_id = ?, group_code = ? WHERE id = ?');
+        foreach ($items as $item) {
+            $bind->execute([$groupId, $code, (int)$item['id']]);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        $pdo->rollBack();
+        return ['ok' => false, 'error' => 'Не удалось создать группу: ' . $e->getMessage()];
+    }
+
+    group_recalc($groupId);
+    return ['ok' => true, 'group_id' => $groupId, 'code' => $code];
+}
+
+/**
+ * Добавляет существующую бронь в группу: по числовому ID или по коду.
+ */
+function group_attach_booking(int $groupId, string $bookingRef, string $user): array
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        return ['ok' => false, 'error' => 'Группа не найдена.'];
+    }
+    if (in_array((string)$group['status'], ['CANCELLED', 'CLOSED'], true)) {
+        return ['ok' => false, 'error' => 'Группа закрыта — изменения запрещены.'];
+    }
+
+    $ref = trim($bookingRef);
+    if ($ref === '') {
+        return ['ok' => false, 'error' => 'Укажите код брони.'];
+    }
+    $stmt = db()->prepare('SELECT id, code, group_id, status FROM bookings WHERE code = ? OR id = ? LIMIT 1');
+    $stmt->execute([$ref, (int)$ref]);
+    $booking = $stmt->fetch();
+    if (!$booking) {
+        return ['ok' => false, 'error' => 'Бронь с кодом ' . $ref . ' не найдена.'];
+    }
+    if ((int)($booking['group_id'] ?? 0) > 0) {
+        return ['ok' => false, 'error' => 'Бронь ' . $booking['code'] . ' уже состоит в группе.'];
+    }
+    if ((string)$booking['status'] === 'CANCELLED') {
+        return ['ok' => false, 'error' => 'Бронь ' . $booking['code'] . ' отменена.'];
+    }
+
+    db()->prepare('UPDATE bookings SET group_id = ?, group_code = ? WHERE id = ?')
+        ->execute([$groupId, (string)$group['code'], (int)$booking['id']]);
+    group_recalc($groupId);
+    return ['ok' => true, 'code' => (string)$booking['code']];
+}
+
+/**
+ * Убирает бронь из группы. Бронь и её оплаты не меняются.
+ */
+function group_detach_booking(int $bookingId, string $user): array
+{
+    $stmt = db()->prepare('SELECT id, code, group_id FROM bookings WHERE id = ?');
+    $stmt->execute([$bookingId]);
+    $booking = $stmt->fetch();
+    if (!$booking) {
+        return ['ok' => false, 'error' => 'Бронь не найдена.'];
+    }
+    $groupId = (int)($booking['group_id'] ?? 0);
+    if ($groupId <= 0) {
+        return ['ok' => false, 'error' => 'Бронь не состоит в группе.'];
+    }
+    db()->prepare("UPDATE bookings SET group_id = NULL, group_code = '' WHERE id = ?")->execute([$bookingId]);
+    group_recalc($groupId);
+    return ['ok' => true, 'code' => (string)$booking['code']];
+}
+
 function groups_search(array $filters = [], int $limit = 100): array
 {
     $sql = 'SELECT g.*, (SELECT COUNT(*) FROM bookings b WHERE b.group_id = g.id) AS items_count

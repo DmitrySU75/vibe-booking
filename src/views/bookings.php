@@ -96,9 +96,19 @@ foreach (['location', 'direction', 'event', 'status', 'q'] as $key) {
         return (($_GET['dir'] ?? 'desc') === 'asc') ? ' ↑' : ' ↓';
     };
     ?>
+    <?php if (can('booking.edit')): ?>
+        <form id="bulk-group" class="bulk-bar is-hidden" method="post" action="/bookings/group">
+            <?= csrf_field() ?>
+            <input type="hidden" name="back" value="<?= e((string)($_SERVER['REQUEST_URI'] ?? '/bookings')) ?>">
+            <span class="bulk-count">Выбрано: <b data-bulk-count>0</b></span>
+            <input class="grow" name="comment" placeholder="Комментарий к группе (необязательно)">
+            <button class="btn btn-sm" type="submit">Объединить в группу</button>
+        </form>
+    <?php endif; ?>
     <table class="tbl">
         <thead>
         <tr>
+            <th class="pick"><input type="checkbox" data-check-all title="Отметить все брони на странице"></th>
             <th><a class="th-sort" href="<?= e($sortLink('code')) ?>">Код<?= $sortArrow('code') ?></a></th>
             <th><a class="th-sort" href="<?= e($sortLink('guest')) ?>">Гость<?= $sortArrow('guest') ?></a></th>
             <th><a class="th-sort" href="<?= e($sortLink('room')) ?>">Номер<?= $sortArrow('room') ?></a></th>
@@ -113,7 +123,17 @@ foreach (['location', 'direction', 'event', 'status', 'q'] as $key) {
         <tbody>
         <?php foreach ($list as $b): ?>
             <tr class="rowlink" data-href="/booking/<?= (int)$b['id'] ?>">
-                <td class="mono"><?= e($b['code']) ?></td>
+                <td class="pick">
+                    <?php if (can('booking.edit')): ?>
+                        <input type="checkbox" class="bulk-pick" form="bulk-group" name="ids[]" value="<?= (int)$b['id'] ?>">
+                    <?php endif; ?>
+                </td>
+                <td class="mono">
+                    <?= e($b['code']) ?>
+                    <?php if ((int)($b['group_id'] ?? 0) > 0): ?>
+                        <a class="group-chip" href="/groups/<?= (int)$b['group_id'] ?>" title="Групповая заявка">‹ › <?= e((string)$b['group_code']) ?></a>
+                    <?php endif; ?>
+                </td>
                 <td>
                     <b><?= e(trim(($b['last_name'] ?? '') . ' ' . ($b['first_name'] ?? '')) ?: '—') ?></b>
                     <span class="muted"><?= e($b['phone'] ?? '') ?></span>
