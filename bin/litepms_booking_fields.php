@@ -57,8 +57,34 @@ if (!is_array($data)) {
  * API может вернуть список полей массивом или сгруппировать по разделам.
  */
 $rows = [];
-$walk = static function ($node, string $prefix = '') use (&$walk, &$rows): void {
+// API отдаёт поля объектом «имя поля => {title, type, items?}»,
+// поэтому такую форму разбираем сразу, не спускаясь глубже.
+$isFieldMap = static function (array $node): bool {
+    if ($node === []) {
+        return false;
+    }
+    foreach ($node as $key => $value) {
+        if (!is_string($key) || !is_array($value)) {
+            return false;
+        }
+        if (!isset($value['title']) && !isset($value['type'])) {
+            return false;
+        }
+    }
+    return true;
+};
+$walk = static function ($node, string $prefix = '') use (&$walk, &$rows, $isFieldMap): void {
     if (!is_array($node)) {
+        return;
+    }
+    if ($isFieldMap($node)) {
+        foreach ($node as $field => $meta) {
+            $rows[] = [
+                $prefix . $field,
+                (string)($meta['type'] ?? ''),
+                (string)($meta['title'] ?? ''),
+            ];
+        }
         return;
     }
     $isList = array_keys($node) === range(0, count($node) - 1);
