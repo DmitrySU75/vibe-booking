@@ -315,7 +315,8 @@ foreach ($ready as $item) {
     $localId = (int)$result['id'];
     // booking_create всегда пишет prepaid = 0, поэтому сумму оплаты ставим отдельно.
     if ((float)$item['payed'] > 0) {
-        $paid = min((float)$item['payed'], (float)($item['sum'] > 0 ? $item['sum'] : $item['payed']));
+        // payed включает доп. услуги — пишем как есть, без обрезки по сумме брони.
+        $paid = (float)$item['payed'];
         db()->prepare('UPDATE bookings SET prepaid = ?, updated_at = NOW() WHERE id = ?')
             ->execute([round($paid, 2), $localId]);
     }
