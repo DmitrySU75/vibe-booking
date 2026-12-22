@@ -274,10 +274,10 @@ function litepms_remaining(): array
  * Один HTTP-запрос к API: статус, заголовки (имена в нижнем регистре), тело.
  * В тестах транспорт подменяется через $GLOBALS['__litepms_transport'].
  */
-function litepms_http(string $url, string $body, int $timeout): array
+function litepms_http(string $url, ?string $body, int $timeout): array
 {
     if (isset($GLOBALS['__litepms_transport']) && is_callable($GLOBALS['__litepms_transport'])) {
-        $res = ($GLOBALS['__litepms_transport'])($url, $body, $timeout);
+        $res = ($GLOBALS['__litepms_transport'])($url, (string)$body, $timeout);
         return is_array($res) ? $res : ['status' => 0, 'headers' => [], 'body' => ''];
     }
 
@@ -291,9 +291,7 @@ function litepms_http(string $url, string $body, int $timeout): array
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_POST           => true,
             CURLOPT_HTTPHEADER     => ['Content-Type: application/x-www-form-urlencoded'],
-            CURLOPT_POSTFIELDS     => $body,
             CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use (&$headers): int {
                 $parts = explode(':', $line, 2);
                 if (count($parts) === 2) {
@@ -302,6 +300,13 @@ function litepms_http(string $url, string $body, int $timeout): array
                 return strlen($line);
             },
         ]);
+        if ($body === null) {
+            // Часть методов LitePMS читает параметры только из строки запроса (GET).
+            curl_setopt($ch, CURLOPT_HTTPGET, true);
+        } else {
+            curl_setopt($ch, CURLOPT_POST, true);
+            curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+        }
         $raw = curl_exec($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $err = curl_error($ch);
@@ -316,11 +321,11 @@ function litepms_http(string $url, string $body, int $timeout): array
 
     // Без curl: заголовки достаём из $http_response_header.
     $ctx = stream_context_create(['http' => [
-        'method' => 'POST',
+        'method' => $body === null ? 'GET' : 'POST',
         'timeout' => $timeout,
         'ignore_errors' => true,
-        'header' => "Content-Type: application/x-www-form-urlencoded\r\n",
-        'content' => $body,
+        'header' => $body === null ? '' : "Content-Type: application/x-www-form-urlencoded\r\n",
+        'content' => (string)$body,
     ]]);
     $raw = @file_get_contents($url, false, $ctx);
     $headers = [];
@@ -343,7 +348,14 @@ function litepms_http(string $url, string $body, int $timeout): array
  * Ошибка сервера ({"status":"error",...}) превращается в исключение:
  * молча продолжать обход нельзя, иначе часть данных потеряется.
  */
-function litepms_call(string $method, array $params = []): array
+/**
+ * Вызов метода LitePMS.
+ *
+ * $asGet = true — параметры уходят в строку запроса (GET). Некоторые методы
+ * (например, getBookingServices) читают только query и иначе отвечают
+ * «reservation id is not defined».
+ */
+function litepms_call(string $method, array $params = [], bool $asGet = false): array
 {
     $c = litepms_config();
     if ($c['login'] === '' || $c['hash'] === '') {
@@ -364,7 +376,9 @@ function litepms_call(string $method, array $params = []): array
     $retries = 0;
     while (true) {
         litepms_rate_wait();
-        $res = litepms_http($c['base'] . $method, $body, $c['timeout']);
+        $res = $asGet
+            ? litepms_http($c['base'] . $method . '?' . $body, null, $c['timeout'])
+            : litepms_http($c['base'] . $method, $body, $c['timeout']);
         $status = (int)($res['status'] ?? 0);
         $headers = is_array($res['headers'] ?? null) ? $res['headers'] : [];
         litepms_remaining_save($headers);
@@ -455,7 +469,8 @@ function litepms_booking_services(int $bookingId): array
     if ($bookingId <= 0) {
         return [];
     }
-    $res = litepms_call('getBookingServices', ['id' => $bookingId]);
+    // Метод читает параметры только из строки запроса, поэтому GET.
+    $res = litepms_call('getBookingServices', ['id' => $bookingId], true);
     $rows = $res['data'] ?? [];
     return is_array($rows) ? array_values(array_filter($rows, 'is_array')) : [];
 }
