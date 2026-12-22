@@ -20,6 +20,21 @@
     </div>
 </header>
 
+<div class="booking-tabs">
+    <input type="radio" name="booking-tab" id="btab-stay" checked>
+    <input type="radio" name="booking-tab" id="btab-client">
+    <input type="radio" name="booking-tab" id="btab-services">
+    <input type="radio" name="booking-tab" id="btab-payments">
+    <input type="radio" name="booking-tab" id="btab-invoices">
+    <nav class="tabs-nav">
+        <label for="btab-stay">Информация о заезде</label>
+        <label for="btab-client">Информация о клиенте</label>
+        <label for="btab-services">Услуги</label>
+        <label for="btab-payments">Платежи</label>
+        <label for="btab-invoices">Счета</label>
+    </nav>
+
+<div class="tab-panel" id="tpanel-services">
 <section class="card">
     <h2>Дополнительные услуги</h2>
     <?php if (empty($servicesAvail)): ?>
@@ -58,7 +73,9 @@
     <?php endif; ?>
 </section>
 
-<div class="cols">
+</div>
+
+<div class="tab-panel" id="tpanel-stay">
     <section class="card">
         <h2>Проживание</h2>
         <dl class="kv">
@@ -145,6 +162,9 @@
         </dl>
     </section>
 
+</div>
+
+<div class="tab-panel" id="tpanel-client">
     <section class="card">
         <h2>Гость</h2>
         <?php if (!empty($b['guest_id'])): ?>
@@ -168,6 +188,7 @@
     </section>
 </div>
 
+<div class="tab-panel" id="tpanel-payments">
 <?php if (can('payment.edit')): ?>
 <section class="card">
     <h2>Оплаты</h2>
@@ -249,6 +270,15 @@
     </div>
 </section>
 <?php endif; ?>
+</div>
+
+<div class="tab-panel" id="tpanel-invoices">
+    <section class="card">
+        <h2>Счета на оплату</h2>
+        <?= view_partial_invoices($b, $invoices ?? [], $companies ?? []) ?>
+    </section>
+</div>
+</div>
 
 <section class="card">
     <h2>История</h2>

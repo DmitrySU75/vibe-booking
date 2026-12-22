@@ -376,3 +376,56 @@ document.addEventListener('click', function (event) {
         });
     });
 })();
+
+/* Вкладки карточки брони и формы создания: активная вкладка в адресе */
+(function () {
+    var wrap = document.querySelector('.booking-tabs');
+    if (!wrap) {
+        return;
+    }
+    var inputs = Array.prototype.slice.call(wrap.querySelectorAll(':scope > input[type="radio"]'));
+    if (!inputs.length) {
+        return;
+    }
+    var labels = Array.prototype.slice.call(wrap.querySelectorAll('.tabs-nav label'));
+
+    function keyOf(input) {
+        return (input.id || '').replace(/^[bn]tab-/, '');
+    }
+
+    function activate(key) {
+        var target = inputs.filter(function (i) { return keyOf(i) === key; })[0];
+        if (target) {
+            target.checked = true;
+        }
+    }
+
+    function currentKey() {
+        var on = inputs.filter(function (i) { return i.checked; })[0];
+        return on ? keyOf(on) : '';
+    }
+
+    var hash = (window.location.hash || '').replace('#', '');
+    if (hash) {
+        activate(hash);
+    }
+
+    labels.forEach(function (label) {
+        var forId = label.getAttribute('for') || '';
+        var key = forId.replace(/^[bn]tab-/, '');
+        label.addEventListener('click', function () {
+            if (history.replaceState) {
+                history.replaceState(null, '', '#' + key);
+            }
+        });
+    });
+
+    inputs.forEach(function (input) {
+        input.addEventListener('change', function () {
+            var key = keyOf(input);
+            if (key && history.replaceState) {
+                history.replaceState(null, '', '#' + key);
+            }
+        });
+    });
+})();

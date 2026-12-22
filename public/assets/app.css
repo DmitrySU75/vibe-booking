@@ -804,3 +804,64 @@ form.inline { display: inline; }
     font-size: 11px;
     text-decoration: none;
 }
+
+/* Вкладки карточки брони */
+.booking-tabs { margin-top: 14px; }
+.booking-tabs > input[type="radio"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+}
+.booking-tabs .tabs-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    border-bottom: 2px solid #e3e8f0;
+    margin-bottom: 12px;
+}
+.booking-tabs .tabs-nav label {
+    padding: 9px 16px;
+    border-radius: 9px 9px 0 0;
+    cursor: pointer;
+    font-size: 14px;
+    color: #4a5568;
+    background: #f3f5f9;
+    border: 1px solid transparent;
+    border-bottom: none;
+    user-select: none;
+}
+.booking-tabs .tabs-nav label:hover { background: #e9eef7; }
+.booking-tabs .tab-panel { display: none; }
+.booking-tabs:has(#btab-stay:checked) #tpanel-stay,
+.booking-tabs:has(#btab-client:checked) #tpanel-client,
+.booking-tabs:has(#btab-services:checked) #tpanel-services,
+.booking-tabs:has(#btab-payments:checked) #tpanel-payments,
+.booking-tabs:has(#btab-invoices:checked) #tpanel-invoices { display: block; }
+.booking-tabs:has(#btab-stay:checked) .tabs-nav label[for="btab-stay"],
+.booking-tabs:has(#btab-client:checked) .tabs-nav label[for="btab-client"],
+.booking-tabs:has(#btab-services:checked) .tabs-nav label[for="btab-services"],
+.booking-tabs:has(#btab-payments:checked) .tabs-nav label[for="btab-payments"],
+.booking-tabs:has(#btab-invoices:checked) .tabs-nav label[for="btab-invoices"] {
+    background: #fff;
+    color: #1a3d7c;
+    font-weight: 600;
+    border-color: #e3e8f0;
+    margin-bottom: -2px;
+}
+.tab-panel > .card:first-child,
+.tab-panel > .cols > .card { margin-top: 0; }
+
+/* Таблица услуг */
+.svc-table td, .svc-table th { vertical-align: middle; }
+.svc-table input[type="number"] { width: 86px; text-align: right; }
+.svc-total { font-variant-numeric: tabular-nums; }
+.svc-summary {
+    display: flex;
+    gap: 18px;
+    align-items: baseline;
+    margin-top: 10px;
+    font-size: 14px;
+}
+.svc-summary b { font-size: 16px; }

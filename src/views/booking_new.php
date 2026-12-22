@@ -102,6 +102,17 @@
         }
     }
     ?>
+    <div class="booking-tabs">
+        <input type="radio" name="form-tab" id="ntab-stay" checked>
+        <input type="radio" name="form-tab" id="ntab-client">
+        <input type="radio" name="form-tab" id="ntab-services">
+        <nav class="tabs-nav">
+            <label for="ntab-stay">Информация о заезде</label>
+            <label for="ntab-client">Информация о клиенте</label>
+            <label for="ntab-services">Услуги</label>
+        </nav>
+
+    <div class="tab-panel" id="tpanel-services">
     <?php if (array_filter($svcByType)): ?>
     <div class="box" id="svc-block" data-types='<?= e(json_encode($typeOrder)) ?>'>
         <b>Дополнительные услуги</b>
@@ -141,9 +152,12 @@
     });
     </script>
     <?php endif; ?>
+    </div>
+
     <input type="hidden" name="date_in" value="<?= e($dateIn) ?>">
     <input type="hidden" name="date_out" value="<?= e($dateOut) ?>">
 
+    <div class="tab-panel" id="tpanel-stay">
     <div class="form-grid">
         <label class="span2">Номер
             <select name="room_id" required>
@@ -168,19 +182,34 @@
         <label class="span2">Промокод (скидка на проживание)
             <input name="promo_code" maxlength="40" placeholder="Оставьте пустым, если промокода нет" style="text-transform:uppercase">
         </label>
-
-        <label>Фамилия<input name="last_name" required maxlength="80"></label>
-        <label>Имя<input name="first_name" maxlength="80"></label>
-        <label>Телефон<input name="phone" required maxlength="32" placeholder="+7 ..."></label>
-        <label>E-mail<input type="email" name="email" maxlength="120"></label>
-
         <label>Статус
             <select name="status">
                 <option value="CONFIRMED">Подтверждена</option>
                 <option value="PENDING">Новая</option>
             </select>
         </label>
+    </div>
+    </div>
+
+    <div class="tab-panel" id="tpanel-client">
+    <div class="form-grid">
+        <label>Фамилия<input name="last_name" required maxlength="80"></label>
+        <label>Имя<input name="first_name" maxlength="80"></label>
+        <label>Телефон<input name="phone" required maxlength="32" placeholder="+7 ..."></label>
+        <label>E-mail<input type="email" name="email" maxlength="120"></label>
+        <label class="span2">Организация (для счёта)
+            <select name="company_id">
+                <option value="0">Физлицо</option>
+                <?php foreach (($companies ?? []) as $c): ?>
+                    <option value="<?= (int)$c['id'] ?>">
+                        <?= e((string)$c['name']) ?><?= (string)$c['inn'] !== '' ? ' · ИНН ' . e((string)$c['inn']) : '' ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </label>
         <label class="span2">Комментарий<input name="comment" maxlength="300" placeholder="Пожелания гостя, источник"></label>
+    </div>
+    </div>
     </div>
 
     <div class="actions">
