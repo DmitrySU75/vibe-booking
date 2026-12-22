@@ -865,3 +865,35 @@ form.inline { display: inline; }
     font-size: 14px;
 }
 .svc-summary b { font-size: 16px; }
+
+/* Экран выбора места бронирования */
+.place-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    margin-top: 6px;
+}
+.place-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 18px;
+    text-decoration: none;
+    color: inherit;
+    border-radius: 12px;
+    transition: transform .12s ease, box-shadow .12s ease;
+}
+.place-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(20, 40, 80, .12); }
+.place-name { font-size: 17px; font-weight: 700; }
+.place-meta { font-size: 13px; color: #5a6474; }
+.place-go { margin-top: 6px; font-size: 13px; color: #2b4a8b; }
+
+/* Анкеты гостей (Энергетик) */
+.guest-wrap { margin-top: 8px; }
+.guest-card {
+    border: 1px solid #e3e8f0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+}
+.guest-card legend { font-size: 13px; font-weight: 600; color: #2b4a8b; padding: 0 6px; }

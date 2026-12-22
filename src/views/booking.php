@@ -176,6 +176,43 @@
             <p class="empty">Гость не привязан.</p>
         <?php endif; ?>
 
+        <?php
+        $guestCards = booking_guests_all((int)$b['id']);
+        $hasDetails = false;
+        foreach ($guestCards as $gc) {
+            if (trim((string)$gc['doc_number']) !== '' || trim((string)$gc['birth_date'] ?? '') !== ''
+                || trim((string)$gc['doc_issued_by']) !== '') {
+                $hasDetails = true;
+                break;
+            }
+        }
+        ?>
+        <?php if ($guestCards && $hasDetails): ?>
+            <hr>
+            <h3>Анкеты гостей</h3>
+            <table class="tbl">
+                <thead>
+                <tr><th>Гость</th><th>Дата рождения</th><th>Телефон</th><th>Документ</th><th>Кем выдан</th></tr>
+                </thead>
+                <tbody>
+                <?php foreach ($guestCards as $gc): ?>
+                    <tr>
+                        <td><b><?= e(trim((string)$gc['name'])) ?></b></td>
+                        <td class="mono"><?= e(!empty($gc['birth_date']) ? dd((string)$gc['birth_date']) : '—') ?></td>
+                        <td class="mono"><?= e((string)$gc['phone'] ?: '—') ?></td>
+                        <td class="mono">
+                            <?= e((string)$gc['doc_series']) ?> <?= e((string)$gc['doc_number']) ?>
+                            <?php if (!empty($gc['doc_issue_date'])): ?>
+                                <span class="muted small">от <?= e(dd((string)$gc['doc_issue_date'])) ?></span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="muted small"><?= e((string)$gc['doc_issued_by'] ?: '—') ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        <?php endif; ?>
+
         <?php if (can('booking.cancel') && !in_array($b['status'], ['CANCELLED', 'CHECKOUT'], true)): ?>
             <hr>
             <form method="post" action="/booking/<?= (int)$b['id'] ?>/cancel" class="stack"

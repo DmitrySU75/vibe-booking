@@ -295,6 +295,44 @@ function room_type_get(int $id): ?array
     return $row ?: null;
 }
 
+/**
+ * Локация номера определяется через объект категории: у номеров
+ * направление может быть не задано, а объект есть всегда.
+ */
+function room_location_map(): array
+{
+    $rows = db()->query('SELECT r.id, o.location_id
+        FROM rooms r
+        JOIN room_types t ON t.id = r.room_type_id
+        JOIN objects o ON o.id = t.object_id')->fetchAll();
+    $map = [];
+    foreach ($rows as $row) {
+        $map[(int)$row['id']] = (int)($row['location_id'] ?? 0);
+    }
+    return $map;
+}
+
+/**
+ * Локации, где требуется анкета каждого гостя (паспортные данные).
+ * Энергетик принимает группы и длинные заезды, остальным хватает бронирующего.
+ */
+function place_requires_guest_details(int $locationId): bool
+{
+    if ($locationId <= 0) {
+        return false;
+    }
+    $stmt = db()->prepare('SELECT code, name FROM locations WHERE id = ?');
+    $stmt->execute([$locationId]);
+    $row = $stmt->fetch();
+    if (!$row) {
+        return false;
+    }
+    if (strtoupper(trim((string)$row['code'])) === 'ENERGETIK') {
+        return true;
+    }
+    return mb_stripos((string)$row['name'], 'энергетик') !== false;
+}
+
 function rooms_all(bool $onlyActive = false, ?int $locationId = null, ?int $directionId = null): array
 {
     $where = [];
@@ -1655,21 +1693,65 @@ function booking_guest_names(int $bookingId): array
     return array_values(array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)));
 }
 
-/** Перезаписать список ФИО гостей брони. */
-function booking_guests_set(int $bookingId, array $names): void
+/**
+ * Перезаписать список гостей брони.
+ * Принимает и строки (только ФИО), и массивы с полями анкеты.
+ */
+function booking_guests_set(int $bookingId, array $guests): void
 {
     $pdo = db();
     $pdo->prepare('DELETE FROM booking_guests WHERE booking_id = ?')->execute([$bookingId]);
-    $ins = $pdo->prepare('INSERT INTO booking_guests (booking_id, name, sort) VALUES (?,?,?)');
+    $ins = $pdo->prepare('INSERT INTO booking_guests
+        (booking_id, name, last_name, first_name, middle_name, birth_date, phone,
+         doc_type, doc_series, doc_number, doc_issued_by, doc_issue_date, country, sort)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     $sort = 10;
-    foreach ($names as $name) {
-        $name = trim((string)$name);
+    foreach ($guests as $guest) {
+        if (is_string($guest)) {
+            $row = ['name' => $guest];
+        } elseif (is_array($guest)) {
+            $row = $guest;
+        } else {
+            continue;
+        }
+        $last = mb_substr(trim((string)($row['last_name'] ?? '')), 0, 80);
+        $first = mb_substr(trim((string)($row['first_name'] ?? '')), 0, 80);
+        $middle = mb_substr(trim((string)($row['middle_name'] ?? '')), 0, 80);
+        $name = trim((string)($row['name'] ?? ''));
+        if ($name === '') {
+            $name = trim($last . ' ' . $first . ' ' . $middle);
+        }
         if ($name === '') {
             continue;
         }
-        $ins->execute([$bookingId, mb_substr($name, 0, 160), $sort]);
+        $birth = valid_date($row['birth_date'] ?? null);
+        $issue = valid_date($row['doc_issue_date'] ?? null);
+        $ins->execute([
+            $bookingId,
+            mb_substr($name, 0, 160),
+            $last,
+            $first,
+            $middle,
+            $birth,
+            mb_substr(trim((string)($row['phone'] ?? '')), 0, 32),
+            mb_substr(trim((string)($row['doc_type'] ?? '')), 0, 32),
+            mb_substr(trim((string)($row['doc_series'] ?? '')), 0, 16),
+            mb_substr(trim((string)($row['doc_number'] ?? '')), 0, 32),
+            mb_substr(trim((string)($row['doc_issued_by'] ?? '')), 0, 255),
+            $issue,
+            mb_substr(trim((string)($row['country'] ?? '')), 0, 80),
+            $sort,
+        ]);
         $sort += 10;
     }
+}
+
+/** Полные анкеты гостей брони: паспортные данные для карточки и печати. */
+function booking_guests_all(int $bookingId): array
+{
+    $stmt = db()->prepare('SELECT * FROM booking_guests WHERE booking_id = ? ORDER BY sort, id');
+    $stmt->execute([$bookingId]);
+    return $stmt->fetchAll();
 }
 
 function booking_get(int $id): ?array

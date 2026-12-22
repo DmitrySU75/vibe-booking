@@ -45,6 +45,21 @@ function action_booking_create(): void
         redirect('/booking/new');
     }
     $kind = post('kind') === 'HOUR' ? 'HOUR' : 'NIGHT';
+    // Анкеты гостей (Энергетик): заполненные строки уходят в бронь.
+    $guestForms = [];
+    foreach ((array)($_POST['guests'] ?? []) as $row) {
+        if (!is_array($row)) {
+            continue;
+        }
+        $filled = trim((string)($row['last_name'] ?? ''))
+            + trim((string)($row['first_name'] ?? ''))
+            + trim((string)($row['phone'] ?? ''))
+            + trim((string)($row['doc_number'] ?? ''));
+        if ($filled === '') {
+            continue;
+        }
+        $guestForms[] = $row;
+    }
     $timeFrom = trim((string)post('time_from'));
     $timeTo = trim((string)post('time_to'));
     if ($kind === 'NIGHT') {
@@ -74,6 +89,7 @@ function action_booking_create(): void
         'comment' => post('comment'),
         'source' => 'MANUAL',
         'created_by' => user_label(),
+        'guest_names' => $guestForms,
     ]);
 
     if (!$result['ok']) {

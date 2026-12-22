@@ -306,8 +306,79 @@ function page_booking_new(): void
     $dateIn = valid_date(q('in')) ?? date('Y-m-d');
     $dateOut = valid_date(q('out')) ?? date('Y-m-d', strtotime($dateIn . ' +2 days'));
     $guests = max(1, q_int('guests', 2));
+    $kind = q('kind') === 'hour' ? 'HOUR' : 'NIGHT';
+    $preselectedRoom = q_int('room');
+
+    $locations = locations_available();
+    $roomLocations = room_location_map();
+
+    // Место бронирования: из адреса, из выбранного номера или единственное доступное.
+    $locationId = q_int('location');
+    if ($locationId <= 0 && $preselectedRoom > 0) {
+        $locationId = (int)($roomLocations[$preselectedRoom] ?? 0);
+    }
+    if ($locationId <= 0 && count($locations) === 1) {
+        $locationId = (int)$locations[0]['id'];
+    }
+    $allowedLocations = array_map(static fn(array $l): int => (int)$l['id'], $locations);
+    if ($locationId > 0 && !in_array($locationId, $allowedLocations, true)) {
+        $locationId = 0;
+    }
+
+    // Бронь в конкретном номере однозначно задаёт место — экран выбора не нужен.
+    if ($preselectedRoom > 0) {
+        $roomLocation = (int)($roomLocations[$preselectedRoom] ?? 0);
+        if ($roomLocation > 0) {
+            $locationId = $roomLocation;
+        }
+    }
+
+    // Несколько объектов и место не выбрано — сначала спрашиваем, где бронируем.
+    if ($locationId <= 0 && $preselectedRoom <= 0 && count($locations) > 1) {
+        $places = [];
+        foreach ($locations as $loc) {
+            $locId = (int)$loc['id'];
+            $locRooms = array_filter(rooms_in_scope(rooms_all(true)), static function (array $room) use ($roomLocations, $locId): bool {
+                return (int)($roomLocations[(int)$room['id']] ?? 0) === $locId;
+            });
+            $free = 0;
+            foreach ($locRooms as $room) {
+                if ((int)$room['capacity_adults'] >= $guests
+                    && room_is_free((int)$room['id'], $dateIn, $dateOut)) {
+                    $free++;
+                }
+            }
+            $places[] = [
+                'id' => $locId,
+                'name' => (string)$loc['name'],
+                'code' => (string)($loc['code'] ?? ''),
+                'rooms' => count($locRooms),
+                'free' => $free,
+            ];
+        }
+        view('booking_place', [
+            'title' => 'Где бронируем',
+            'dateIn' => $dateIn,
+            'dateOut' => $dateOut,
+            'guests' => $guests,
+            'kind' => $kind,
+            'places' => $places,
+        ]);
+        return;
+    }
 
     $rooms = rooms_in_scope(rooms_all(true));
+    if ($locationId > 0) {
+        $rooms = array_values(array_filter($rooms, static function (array $room) use ($roomLocations, $locationId): bool {
+            return (int)($roomLocations[(int)$room['id']] ?? 0) === $locationId;
+        }));
+    }
+    $placeName = '';
+    foreach ($locations as $loc) {
+        if ((int)$loc['id'] === $locationId) {
+            $placeName = (string)$loc['name'];
+        }
+    }
     $available = [];
     foreach ($rooms as $room) {
         if ((int)$room['capacity_adults'] < $guests) {
@@ -341,9 +412,13 @@ function page_booking_new(): void
         'totals' => $totals,
         'tariffs' => tariffs_all(null, true),
         'hourlyRooms' => $hourlyRooms,
-        'kind' => q('kind') === 'hour' ? 'HOUR' : 'NIGHT',
-        'preselectedRoom' => q_int('room'),
+        'kind' => $kind,
+        'preselectedRoom' => $preselectedRoom,
         'companies' => companies_all(),
+        'locations' => $locations,
+        'locationId' => $locationId,
+        'placeName' => $placeName,
+        'guestsEnabled' => $locationId > 0 && place_requires_guest_details($locationId),
     ]);
 }
 

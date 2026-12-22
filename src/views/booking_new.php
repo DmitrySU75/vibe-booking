@@ -1,14 +1,39 @@
-<?php $active = 'bookings'; ?>
+<?php
+$active = 'bookings';
+// Контекст выбора: номер и даты должны переживать переключение режима брони.
+$ctx = ['in' => $dateIn, 'out' => $dateOut, 'guests' => (int)$guests];
+if (!empty($preselectedRoom)) {
+    $ctx['room'] = (int)$preselectedRoom;
+}
+if (!empty($locationId)) {
+    $ctx['location'] = (int)$locationId;
+}
+$isMultiPlace = count($locations ?? []) > 1;
+?>
 <header class="topbar">
     <div>
         <h1>Новая бронь</h1>
-        <p class="muted">Свободные номера на <?= e(dd($dateIn)) ?> → <?= e(dd($dateOut)) ?></p>
+        <p class="muted">
+            Свободные номера на <?= e(dd($dateIn)) ?> → <?= e(dd($dateOut)) ?>
+            <?php if (!empty($placeName)): ?>
+                · <?= e($placeName) ?>
+                <?php if ($isMultiPlace): ?>
+                    · <a href="/booking/new?<?= e(http_build_query(['in' => $dateIn, 'out' => $dateOut, 'guests' => (int)$guests])) ?>">изменить место</a>
+                <?php endif; ?>
+            <?php endif; ?>
+        </p>
     </div>
     <a class="btn btn-ghost" href="/grid">К шахматке</a>
 </header>
 
 <form class="card filters" method="get" action="/booking/new">
     <input type="hidden" name="kind" value="<?= e($kind) ?>">
+    <?php if (!empty($locationId)): ?>
+        <input type="hidden" name="location" value="<?= (int)$locationId ?>">
+    <?php endif; ?>
+    <?php if (!empty($preselectedRoom)): ?>
+        <input type="hidden" name="room" value="<?= (int)$preselectedRoom ?>">
+    <?php endif; ?>
     <label>Заезд <input type="date" name="in" value="<?= e($dateIn) ?>"></label>
     <label>Выезд <input type="date" name="out" value="<?= e($dateOut) ?>"></label>
         <label>Гостей
@@ -22,8 +47,10 @@
 </form>
 
 <div class="tabs">
-    <a class="tab <?= $kind === 'NIGHT' ? 'on' : '' ?>" href="/booking/new?in=<?= e($dateIn) ?>&out=<?= e($dateOut) ?>&guests=<?= (int)$guests ?>">Сутки</a>
-    <a class="tab <?= $kind === 'HOUR' ? 'on' : '' ?>" href="/booking/new?kind=hour&in=<?= e($dateIn) ?>&out=<?= e($dateOut) ?>&guests=<?= (int)$guests ?>">Почасово</a>
+    <a class="tab <?= $kind === 'NIGHT' ? 'on' : '' ?>"
+       href="/booking/new?<?= e(http_build_query($ctx)) ?>">Сутки</a>
+    <a class="tab <?= $kind === 'HOUR' ? 'on' : '' ?>"
+       href="/booking/new?<?= e(http_build_query($ctx + ['kind' => 'hour'])) ?>">Почасово</a>
 </div>
 
 <?php if ($kind === 'HOUR'): ?>
@@ -207,6 +234,56 @@
                 <?php endforeach; ?>
             </select>
         </label>
+        <?php if (!empty($guestsEnabled)): ?>
+            <div class="span2 guest-wrap" id="guest-blocks" data-max="8">
+                <b>Анкеты гостей</b>
+                <p class="muted small">Энергетик принимает группы и длинные заезды — заполните данные каждого гостя.</p>
+                <?php for ($gi = 1; $gi <= 8; $gi++): ?>
+                    <fieldset class="guest-card" data-guest="<?= $gi ?>">
+                        <legend>Гость <?= $gi ?></legend>
+                        <div class="form-grid">
+                            <label>Фамилия<input name="guests[<?= $gi ?>][last_name]" maxlength="80"></label>
+                            <label>Имя<input name="guests[<?= $gi ?>][first_name]" maxlength="80"></label>
+                            <label>Отчество<input name="guests[<?= $gi ?>][middle_name]" maxlength="80"></label>
+                            <label>Дата рождения<input type="date" name="guests[<?= $gi ?>][birth_date]"></label>
+                            <label>Телефон<input name="guests[<?= $gi ?>][phone]" maxlength="32" placeholder="+7 ..."></label>
+                            <label>Страна<input name="guests[<?= $gi ?>][country]" maxlength="80"></label>
+                            <label>Документ
+                                <select name="guests[<?= $gi ?>][doc_type]">
+                                    <option value="">не указан</option>
+                                    <option value="PASSPORT_RF">Паспорт РФ</option>
+                                    <option value="PASSPORT_FOREIGN">Паспорт иностранного гражданина</option>
+                                    <option value="BIRTH_CERT">Свидетельство о рождении</option>
+                                </select>
+                            </label>
+                            <label>Серия<input name="guests[<?= $gi ?>][doc_series]" maxlength="16"></label>
+                            <label>Номер<input name="guests[<?= $gi ?>][doc_number]" maxlength="32"></label>
+                            <label>Дата выдачи<input type="date" name="guests[<?= $gi ?>][doc_issue_date]"></label>
+                            <label class="span2">Кем выдан<input name="guests[<?= $gi ?>][doc_issued_by]" maxlength="255"></label>
+                        </div>
+                    </fieldset>
+                <?php endfor; ?>
+            </div>
+            <script>
+            (function () {
+                var wrap = document.getElementById('guest-blocks');
+                if (!wrap) { return; }
+                var adults = document.querySelector('input[name="adults"]');
+                var children = document.querySelector('input[name="children"]');
+                var cards = Array.prototype.slice.call(wrap.querySelectorAll('[data-guest]'));
+                function sync() {
+                    var n = (parseInt(adults && adults.value, 10) || 0) + (parseInt(children && children.value, 10) || 0);
+                    n = Math.max(1, Math.min(cards.length, n));
+                    cards.forEach(function (card, i) {
+                        card.style.display = i < n ? '' : 'none';
+                    });
+                }
+                if (adults) { adults.addEventListener('input', sync); adults.addEventListener('change', sync); }
+                if (children) { children.addEventListener('input', sync); children.addEventListener('change', sync); }
+                sync();
+            })();
+            </script>
+        <?php endif; ?>
         <label class="span2">Комментарий<input name="comment" maxlength="300" placeholder="Пожелания гостя, источник"></label>
     </div>
     </div>
