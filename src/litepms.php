@@ -474,3 +474,14 @@ function litepms_booking_services(int $bookingId): array
     $rows = $res['data'] ?? [];
     return is_array($rows) ? array_values(array_filter($rows, 'is_array')) : [];
 }
+
+/**
+ * Справочник всех полей, используемых в бронировании: метод getBookingFields.
+ * Возвращает полный ответ API: структура полей может отличаться по объектам,
+ * поэтому разбор оставляем вызывающему коду.
+ */
+function litepms_booking_fields(): array
+{
+    // Справочный метод, параметров не требует; читает query — поэтому GET.
+    return litepms_call('getBookingFields', [], true);
+}
