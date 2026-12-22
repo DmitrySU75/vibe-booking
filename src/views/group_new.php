@@ -56,12 +56,19 @@
     <?php else: ?>
         <h2>Активы</h2>
         <table class="tbl">
-            <thead><tr><th></th><th>Актив</th><th>Локация / направление</th><th>Цена</th><th>Доступность</th></tr></thead>
+            <thead><tr><th>Актив</th><th>Локация / направление</th><th>Цена</th><th>Доступность</th></tr></thead>
             <tbody>
             <?php foreach ($rooms as $room): ?>
                 <tr>
-                    <td><input type="checkbox" name="room_ids[]" value="<?= (int)$room['id'] ?>" <?= $room['free'] ? '' : 'disabled' ?>></td>
-                    <td><b><?= e($room['name']) ?></b><span class="muted"><?= e($room['type_name'] ?? '') ?></span></td>
+                    <td>
+                        <label class="check">
+                            <input type="checkbox" name="room_ids[]" value="<?= (int)$room['id'] ?>" <?= $room['free'] ? '' : 'disabled' ?>>
+                            <span>
+                                <b><?= e($room['name']) ?></b>
+                                <span class="muted"><?= e($room['type_name'] ?? '') ?></span>
+                            </span>
+                        </label>
+                    </td>
                     <td><?= e($room['location_name'] ?? '') ?> · <?= e($room['direction_name'] ?? '—') ?></td>
                     <td><?= e(money((float)$room['price'])) ?></td>
                     <td><?= $room['free'] ? '<span class="ok">свободен</span>' : '<span class="muted">занят</span>' ?></td>

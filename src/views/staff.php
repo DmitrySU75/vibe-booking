@@ -71,6 +71,8 @@
                             <input type="checkbox"
                                    name="perm[<?= e($code) ?>][]"
                                    value="<?= e($perm) ?>"
+                                   aria-label="Право <?= e($perm) ?> для роли <?= e($code) ?>"
+                                   title="<?= e($perm) ?>"
                                    <?= $isChecked ? 'checked' : '' ?>
                                    <?= $isLocked ? 'disabled title="Нельзя снять у роли «Разработчик»"' : '' ?>>
                             <?php if ($isLocked && !$isChecked): ?>

@@ -897,3 +897,20 @@ form.inline { display: inline; }
     margin-bottom: 10px;
 }
 .guest-card legend { font-size: 13px; font-weight: 600; color: #2b4a8b; padding: 0 6px; }
+
+/* Чекбокс всегда в одной строке со своей подписью, в том числе в таблицах */
+td > .check,
+td > label.check,
+td > .checkline {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-weight: 500;
+    width: auto;
+}
+.pick-label { align-items: center; gap: 8px; font-weight: 600; }
+.pick-label > span { white-space: nowrap; }
+.pick-label input[type="checkbox"] { margin: 0; }
+th.pick { width: 34px; }

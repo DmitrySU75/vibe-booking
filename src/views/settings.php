@@ -326,8 +326,12 @@ GET  <?= e(base_url()) ?>/booking/get_free_tables?time_from=16.12.2026&time_to=1
             <?php foreach ($notifyEvents as $ev => $label): ?>
                 <tr>
                     <td><?= e($label) ?></td>
-                    <td><input type="checkbox" name="ev_<?= e($ev) ?>_guest" value="1" <?= !empty($mail['events'][$ev]['guest']) ? 'checked' : '' ?>></td>
-                    <td><input type="checkbox" name="ev_<?= e($ev) ?>_admin" value="1" <?= !empty($mail['events'][$ev]['admin']) ? 'checked' : '' ?>></td>
+                        <td><input type="checkbox" name="ev_<?= e($ev) ?>_guest" value="1"
+                                   aria-label="Письмо гостю по событию «<?= e($ev) ?>»"
+                                   title="Гостю" <?= !empty($mail['events'][$ev]['guest']) ? 'checked' : '' ?>></td>
+                        <td><input type="checkbox" name="ev_<?= e($ev) ?>_admin" value="1"
+                                   aria-label="Письмо администратору по событию «<?= e($ev) ?>»"
+                                   title="Администратору" <?= !empty($mail['events'][$ev]['admin']) ? 'checked' : '' ?>></td>
                 </tr>
             <?php endforeach; ?>
         </table>
