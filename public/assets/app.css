@@ -834,16 +834,16 @@ form.inline { display: inline; }
 }
 .booking-tabs .tabs-nav label:hover { background: #e9eef7; }
 .booking-tabs .tab-panel { display: none; }
-.booking-tabs:has(#btab-stay:checked) #tpanel-stay,
-.booking-tabs:has(#btab-client:checked) #tpanel-client,
-.booking-tabs:has(#btab-services:checked) #tpanel-services,
-.booking-tabs:has(#btab-payments:checked) #tpanel-payments,
-.booking-tabs:has(#btab-invoices:checked) #tpanel-invoices { display: block; }
-.booking-tabs:has(#btab-stay:checked) .tabs-nav label[for="btab-stay"],
-.booking-tabs:has(#btab-client:checked) .tabs-nav label[for="btab-client"],
-.booking-tabs:has(#btab-services:checked) .tabs-nav label[for="btab-services"],
-.booking-tabs:has(#btab-payments:checked) .tabs-nav label[for="btab-payments"],
-.booking-tabs:has(#btab-invoices:checked) .tabs-nav label[for="btab-invoices"] {
+.booking-tabs:has(input[id$="tab-stay"]:checked) #tpanel-stay,
+.booking-tabs:has(input[id$="tab-client"]:checked) #tpanel-client,
+.booking-tabs:has(input[id$="tab-services"]:checked) #tpanel-services,
+.booking-tabs:has(input[id$="tab-payments"]:checked) #tpanel-payments,
+.booking-tabs:has(input[id$="tab-invoices"]:checked) #tpanel-invoices { display: block; }
+.booking-tabs:has(input[id$="tab-stay"]:checked) .tabs-nav label[for$="tab-stay"],
+.booking-tabs:has(input[id$="tab-client"]:checked) .tabs-nav label[for$="tab-client"],
+.booking-tabs:has(input[id$="tab-services"]:checked) .tabs-nav label[for$="tab-services"],
+.booking-tabs:has(input[id$="tab-payments"]:checked) .tabs-nav label[for$="tab-payments"],
+.booking-tabs:has(input[id$="tab-invoices"]:checked) .tabs-nav label[for$="tab-invoices"] {
     background: #fff;
     color: #1a3d7c;
     font-weight: 600;
