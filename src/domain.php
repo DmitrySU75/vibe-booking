@@ -1825,6 +1825,30 @@ function booking_cancel(int $id, string $reason, string $user): array
     return ['ok' => true];
 }
 
+/**
+ * Границы периода для режимов списка броней:
+ * today — сегодня, week — текущая неделя (понедельник–воскресенье),
+ * month — текущий календарный месяц, all — без ограничения (null).
+ *
+ * @return array{0: string, 1: string}|null
+ */
+function booking_period_range(string $period, ?string $today = null): ?array
+{
+    $today = $today !== null && valid_date($today) ? $today : date('Y-m-d');
+    $base = new DateTimeImmutable($today);
+    switch ($period) {
+        case 'today':
+            return [$today, $today];
+        case 'week':
+            $monday = $base->modify('monday this week');
+            return [$monday->format('Y-m-d'), $monday->modify('+6 days')->format('Y-m-d')];
+        case 'month':
+            return [$base->format('Y-m-01'), $base->format('Y-m-t')];
+        default:
+            return null;
+    }
+}
+
 function bookings_search(array $filters, int $limit = 200): array
 {
     $sql = 'SELECT b.*, r.name AS room_name, t.name AS type_name, g.last_name, g.first_name, g.phone
@@ -1843,7 +1867,22 @@ function bookings_search(array $filters, int $limit = 200): array
     $today = date('Y-m-d');
     $from = (string)($filters['from'] ?? '');
     $to = (string)($filters['to'] ?? '');
-    if ($event === 'arrival' || $event === 'departure') {
+    $period = (string)($filters['period'] ?? '');
+    // Ручные даты важнее режима периода: если они заданы, режим не применяем.
+    if ($from !== '' || $to !== '') {
+        $period = '';
+    }
+    $allTime = $period === 'all';
+    if (!$allTime && $period !== '') {
+        $range = booking_period_range($period, $today);
+        if ($range !== null) {
+            [$from, $to] = $range;
+        }
+    }
+
+    if ($allTime) {
+        // Режим «Все брони»: по датам не ограничиваем.
+    } elseif ($event === 'arrival' || $event === 'departure') {
         if ($from === '') {
             $from = $today;
         }

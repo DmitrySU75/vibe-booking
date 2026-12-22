@@ -267,9 +267,15 @@ function page_bookings(): void
 {
     // Неоплаченные брони отменяются по сроку из настроек платёжного модуля.
     payment_expire_unpaid();
+    // Режим периода: ручные даты важнее, иначе «сегодня/неделя/месяц/все».
+    $hasManualDates = valid_date(q('from')) !== null || valid_date(q('to')) !== null;
+    $period = $hasManualDates
+        ? ''
+        : (in_array(q('period'), ['all', 'today', 'week', 'month'], true) ? q('period') : 'today');
     $filters = [
         'from' => valid_date(q('from')) ?? '',
         'to' => valid_date(q('to')) ?? '',
+        'period' => $period,
         'status' => q('status'),
         'q' => q('q'),
         'location' => q_int('location', 0) > 0 ? q_int('location') : null,

@@ -12,6 +12,32 @@
     </div>
 </header>
 
+<?php
+$periodTabs = [
+    'today' => 'Брони сегодня',
+    'week'  => 'Брони на неделе',
+    'month' => 'Брони на месяц',
+    'all'   => 'Все брони',
+];
+$manualDates = ($filters['from'] ?? '') !== '' || ($filters['to'] ?? '') !== '';
+$currentPeriod = ($filters['period'] ?? '') !== '' ? $filters['period'] : ($manualDates ? 'custom' : 'today');
+$tabQuery = [];
+foreach (['location', 'direction', 'event', 'status', 'q'] as $key) {
+    if (!empty($filters[$key])) {
+        $tabQuery[$key] = $filters[$key];
+    }
+}
+?>
+<nav class="period-tabs card">
+    <?php foreach ($periodTabs as $code => $label): ?>
+        <a class="period-tab <?= $currentPeriod === $code ? 'on' : '' ?>"
+           href="/bookings?<?= e(http_build_query($tabQuery + ['period' => $code])) ?>"><?= e($label) ?></a>
+    <?php endforeach; ?>
+    <?php if ($currentPeriod === 'custom'): ?>
+        <span class="period-tab on muted">Свой период</span>
+    <?php endif; ?>
+</nav>
+
 <form class="filters card" method="get" action="/bookings">
     <label>Локация
         <select name="location" data-autosubmit data-reset-direction>
