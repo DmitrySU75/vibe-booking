@@ -97,6 +97,49 @@ $dateOf = static function (array $row, array $keys): ?string {
     return null;
 };
 
+/** Разбор услуги LitePMS (getBookingServices) в поля booking_services. */
+$mapService = static function (array $row): array {
+    $name = '';
+    foreach (['title', 'name', 'service_name', 'service'] as $k) {
+        if (isset($row[$k]) && is_scalar($row[$k]) && (string)$row[$k] !== '') {
+            $name = (string)$row[$k];
+            break;
+        }
+    }
+    $qty = 1;
+    foreach (['quantity', 'qty', 'count', 'persons'] as $k) {
+        if (isset($row[$k]) && is_numeric($row[$k]) && (float)$row[$k] > 0) {
+            $qty = max(1, (int)$row[$k]);
+            break;
+        }
+    }
+    $price = 0.0;
+    foreach (['price', 'cost', 'rate'] as $k) {
+        if (isset($row[$k]) && is_numeric($row[$k])) {
+            $price = (float)$row[$k];
+            break;
+        }
+    }
+    $amount = 0.0;
+    foreach (['sum', 'amount', 'total', 'service_sum'] as $k) {
+        if (isset($row[$k]) && is_numeric($row[$k]) && (float)$row[$k] != 0.0) {
+            $amount = (float)$row[$k];
+            break;
+        }
+    }
+    if ($amount == 0.0 && $price > 0) {
+        $amount = $price * $qty;
+    }
+    $serviceId = 0;
+    foreach (['service_id', 'id'] as $k) {
+        if (isset($row[$k]) && is_numeric($row[$k])) {
+            $serviceId = (int)$row[$k];
+            break;
+        }
+    }
+    return ['name' => $name, 'qty' => $qty, 'price' => $price, 'amount' => $amount, 'service_id' => $serviceId];
+};
+
 $collected = [];
 $page = 1;
 $pages = 1;
@@ -271,48 +314,6 @@ if (!$apply && !$servicesOnly) {
 
 // Режим «только услуги»: тянет услуги каждой брони методом getBookingServices.
 if ($servicesOnly) {
-    $mapService = static function (array $row): array {
-        $name = '';
-        foreach (['name', 'title', 'service_name', 'service', 'title_service'] as $k) {
-            if (isset($row[$k]) && is_scalar($row[$k]) && (string)$row[$k] !== '') {
-                $name = (string)$row[$k];
-                break;
-            }
-        }
-        $qty = 1;
-        foreach (['qty', 'count', 'quantity', 'persons'] as $k) {
-            if (isset($row[$k]) && is_numeric($row[$k]) && (float)$row[$k] > 0) {
-                $qty = max(1, (int)$row[$k]);
-                break;
-            }
-        }
-        $price = 0.0;
-        foreach (['price', 'cost', 'rate', 'service_price'] as $k) {
-            if (isset($row[$k]) && is_numeric($row[$k])) {
-                $price = (float)$row[$k];
-                break;
-            }
-        }
-        $amount = 0.0;
-        foreach (['sum', 'amount', 'total', 'service_sum', 'price_total'] as $k) {
-            if (isset($row[$k]) && is_numeric($row[$k]) && (float)$row[$k] != 0.0) {
-                $amount = (float)$row[$k];
-                break;
-            }
-        }
-        if ($amount == 0.0 && $price > 0) {
-            $amount = $price * $qty;
-        }
-        $serviceId = 0;
-        foreach (['service_id', 'id'] as $k) {
-            if (isset($row[$k]) && is_numeric($row[$k])) {
-                $serviceId = (int)$row[$k];
-                break;
-            }
-        }
-        return ['name' => $name, 'qty' => $qty, 'price' => $price, 'amount' => $amount, 'service_id' => $serviceId];
-    };
-
     $withServices = 0;
     $servicesTotal = 0;
     $servicesSum = 0.0;
@@ -435,6 +436,25 @@ foreach ($ready as $item) {
     if ($item['external_id'] !== '') {
         db()->prepare('INSERT INTO import_map (source, entity, external_id, local_id, updated_at)
             VALUES (?,?,?,?,NOW())')->execute(['litepms', 'booking', $item['external_id'], $localId]);
+    }
+    // Услуги брони подтягиваем сразу, чтобы сумма услуг не терялась.
+    if ($item['external_id'] !== '' && ctype_digit((string)$item['external_id'])) {
+        try {
+            foreach (litepms_booking_services((int)$item['external_id']) as $service) {
+                $m = $mapService($service);
+                db()->prepare('INSERT INTO booking_services (booking_id, service_id, name, qty, price, amount)
+                    VALUES (?,?,?,?,?,?)')->execute([
+                    $localId,
+                    $m['service_id'] > 0 ? $m['service_id'] : null,
+                    mb_substr($m['name'], 0, 120),
+                    $m['qty'],
+                    round($m['price'], 2),
+                    round($m['amount'], 2),
+                ]);
+            }
+        } catch (Throwable $e) {
+            echo '  ! услуги ' . $item['external_id'] . ': ' . $e->getMessage() . "\n";
+        }
     }
     $created++;
 }
