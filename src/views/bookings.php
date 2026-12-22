@@ -122,7 +122,14 @@ foreach (['location', 'direction', 'event', 'status', 'q'] as $key) {
                 <td class="mono"><?= e(dd((string)$b['date_in'])) ?> → <?= e(dd((string)$b['date_out'])) ?></td>
                 <td><?= nights_between((string)$b['date_in'], (string)$b['date_out']) ?></td>
                 <td><?= e(money((float)$b['total'])) ?></td>
-                <td><?= e(money((float)$b['prepaid'])) ?></td>
+                <td>
+                    <?= e(money((float)$b['prepaid'])) ?>
+                    <?php if ((float)$b['prepaid'] > (float)$b['total'] + 0.005): ?>
+                        <span class="muted small" title="Оплата включает дополнительные услуги">
+                            +<?= e(money((float)$b['prepaid'] - (float)$b['total'])) ?> услуги
+                        </span>
+                    <?php endif; ?>
+                </td>
                 <td><?= e($GLOBALS['APP_CONFIG']['sources'][$b['source']] ?? $b['source']) ?></td>
                 <td>
                     <?php if (can('booking.edit')): ?>

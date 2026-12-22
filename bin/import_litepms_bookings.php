@@ -230,13 +230,24 @@ if ($paymentsOnly) {
         if (!$local) {
             continue;
         }
-        $target = round(min($row['payed'], max((float)$local['total'], $row['sum'])), 2);
+        // payed включает доп. услуги, поэтому берём его целиком, без обрезки по сумме брони.
+        $target = round($row['payed'], 2);
         if (abs((float)$local['prepaid'] - $target) > 0.005) {
             $toUpdate[] = ['id' => $row['local_id'], 'prepaid' => $target, 'external_id' => $row['external_id']];
         }
     }
     printf("Из %d импортированных оплачено в LitePMS: %d на сумму %s ₽\n",
         count($existingRows), $withPayed, number_format($payedSum, 2, '.', ' '));
+    $servicesCount = 0;
+    $servicesSum = 0.0;
+    foreach ($existingRows as $row) {
+        if ($row['payed'] > 0 && $row['sum'] > 0 && $row['payed'] > $row['sum']) {
+            $servicesCount++;
+            $servicesSum += $row['payed'] - $row['sum'];
+        }
+    }
+    printf("Из них с оплатой сверх проживания (услуги): %d на сумму %s ₽\n",
+        $servicesCount, number_format($servicesSum, 2, '.', ' '));
     printf("К обновлению суммы оплаты: %d\n", count($toUpdate));
     if (!$apply) {
         echo "\nПроверочный прогон завершён: база не изменена.\n";
@@ -291,10 +302,9 @@ foreach ($ready as $item) {
         'source' => 'LITEPMS',
         'channel_id' => $channelId,
         'total' => $item['sum'] > 0 ? $item['sum'] : null,
-        // Сколько гость уже заплатил в LitePMS (поле payed), но не больше суммы брони.
-        'prepaid' => $item['payed'] > 0
-            ? min($item['payed'], $item['sum'] > 0 ? $item['sum'] : $item['payed'])
-            : 0,
+        // payed в LitePMS — все деньги по брони, включая доп. услуги,
+        // поэтому сумма не ограничивается стоимостью проживания.
+        'prepaid' => $item['payed'] > 0 ? $item['payed'] : 0,
         'comment' => 'Импорт из LitePMS, бронь ' . $item['external_id'],
         'created_by' => 'Импорт LitePMS',
     ]);
