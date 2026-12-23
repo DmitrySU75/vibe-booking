@@ -14,7 +14,10 @@ $stageStatus = function_exists('b24_group_stage_status')
 ?>
 <header class="topbar">
     <div>
-        <h1>Заявка <span class="mono"><?= e($group['code']) ?></span></h1>
+        <h1>
+            <?= e(group_display_name($group)) ?>
+            <span class="muted mono small"><?= e($group['code']) ?></span>
+        </h1>
         <p class="muted">
             <span class="pill st-<?= e($stageStatus) ?>"><?= e($gLabels[$group['status']] ?? $group['status']) ?></span>
             · <?= e(dd((string)$group['date_in'])) ?><?= ($group['kind'] ?? 'NIGHT') === 'HOUR'

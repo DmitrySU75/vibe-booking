@@ -417,6 +417,7 @@ function db_upgrade(PDO $pdo): void
             'location_id' => "INT UNSIGNED NULL",
         ],
         'booking_groups' => [
+            'name' => "VARCHAR(160) NOT NULL DEFAULT ''",
             'b24_entity_id'   => "INT UNSIGNED NULL",
             'b24_entity_type' => "VARCHAR(8) NOT NULL DEFAULT ''",
         ],
@@ -529,6 +530,7 @@ function db_upgrade(PDO $pdo): void
             'location_id' => 'INTEGER NULL',
         ],
         'booking_groups' => [
+            'name'            => "TEXT NOT NULL DEFAULT ''",
             'b24_entity_id'   => 'INTEGER NULL',
             'b24_entity_type' => "TEXT NOT NULL DEFAULT ''",
         ],

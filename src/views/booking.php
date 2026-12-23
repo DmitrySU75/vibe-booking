@@ -148,7 +148,10 @@
             <?php if ((int)($b['group_id'] ?? 0) > 0): ?>
                 <dt>Группа</dt>
                 <dd>
-                    <a href="/groups/<?= (int)$b['group_id'] ?>"><?= e((string)$b['group_code']) ?></a>
+                    <a href="/groups/<?= (int)$b['group_id'] ?>">
+                        <?= e(trim((string)($b['group_name'] ?? '')) ?: (string)$b['group_code']) ?>
+                    </a>
+                    <span class="muted small mono"><?= e((string)$b['group_code']) ?></span>
                     <?php if (can('booking.edit')): ?>
                         <form method="post" action="/booking/<?= (int)$b['id'] ?>/detach-group"
                               class="inline-form" onsubmit="return confirm('Вывести бронь из группы?');">

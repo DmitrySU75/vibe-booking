@@ -1759,11 +1759,13 @@ function booking_guests_all(int $bookingId): array
 function booking_get(int $id): ?array
 {
     $stmt = db()->prepare('SELECT b.*, r.name AS room_name, t.name AS type_name,
-            g.last_name, g.first_name, g.middle_name, g.phone, g.email
+            g.last_name, g.first_name, g.middle_name, g.phone, g.email,
+            bg.name AS group_name
         FROM bookings b
         JOIN rooms r ON r.id = b.room_id
         JOIN room_types t ON t.id = b.room_type_id
         LEFT JOIN guests g ON g.id = b.guest_id
+        LEFT JOIN booking_groups bg ON bg.id = b.group_id
         WHERE b.id = ?');
     $stmt->execute([$id]);
     $row = $stmt->fetch();
@@ -1941,11 +1943,13 @@ function booking_period_range(string $period, ?string $today = null): ?array
 
 function bookings_search(array $filters, int $limit = 200): array
 {
-    $sql = 'SELECT b.*, r.name AS room_name, t.name AS type_name, g.last_name, g.first_name, g.phone
+    $sql = 'SELECT b.*, r.name AS room_name, t.name AS type_name, g.last_name, g.first_name, g.phone,
+            bg.name AS group_name
         FROM bookings b
         JOIN rooms r ON r.id = b.room_id
         JOIN room_types t ON t.id = b.room_type_id
         LEFT JOIN guests g ON g.id = b.guest_id
+        LEFT JOIN booking_groups bg ON bg.id = b.group_id
         WHERE 1 = 1';
     $params = [];
 

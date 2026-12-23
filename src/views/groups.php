@@ -20,7 +20,10 @@
         <tbody>
         <?php foreach ($groups as $g): ?>
             <tr>
-                <td><b><?= e($g['code']) ?></b><span class="muted"><?= e($g['created_by']) ?></span></td>
+            <td>
+                <b><?= e(group_display_name($g)) ?></b>
+                <span class="muted small mono"><?= e($g['code']) ?></span>
+            </td>
                 <td class="mono"><?= e(dd((string)$g['date_in'])) ?> → <?= e(dd((string)$g['date_out'])) ?></td>
                 <td><?= (int)$g['items_count'] ?></td>
                 <td><?= e(money((float)$g['total'])) ?></td>

@@ -133,7 +133,8 @@ foreach (['location', 'direction', 'event', 'status', 'q'] as $key) {
                         <?= e($b['code']) ?>
                     <?php endif; ?>
                     <?php if ((int)($b['group_id'] ?? 0) > 0): ?>
-                        <a class="group-chip" href="/groups/<?= (int)$b['group_id'] ?>" title="Групповая заявка">‹ › <?= e((string)$b['group_code']) ?></a>
+                        <a class="group-chip" href="/groups/<?= (int)$b['group_id'] ?>"
+                           title="Групповая заявка <?= e((string)$b['group_code']) ?>">‹ › <?= e(trim((string)($b['group_name'] ?? '')) ?: (string)$b['group_code']) ?></a>
                     <?php endif; ?>
                 </td>
                 <td>

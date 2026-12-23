@@ -393,6 +393,9 @@ function group_recalc(int $groupId): void
     $stmt = db()->prepare('UPDATE booking_groups SET total = ?, prepay_required = ?, status = ?, updated_at = NOW() WHERE id = ?');
     $stmt->execute([$total, min($prepay, $total), $status, $groupId]);
 
+    // Название группы берём по клиенту: код G… остаётся техническим идентификатором.
+    group_apply_name($groupId);
+
     // В CRM уходит одна сделка на всю группу — обновляем её любым событием.
     if (function_exists('b24_crm_ready') && b24_crm_ready()) {
         b24_push_group('group_updated', $groupId);
@@ -775,6 +778,47 @@ function group_remove_item(int $groupId, int $bookingId, string $user): array
  * Автоматическое правило (один объект, одинаковые даты) здесь не требуется —
  * менеджер сам решает, что считать групповым заездом.
  */
+/** Название группы для интерфейса: клиент, а код G… остаётся идентификатором. */
+function group_display_name(array $group): string
+{
+    $name = trim((string)($group['name'] ?? ''));
+    return $name !== '' ? $name : (string)($group['code'] ?? '');
+}
+
+/** Имя клиента по группе: бронирующий из первой брони, иначе анкета гостя. */
+function group_name_from_bookings(int $groupId): string
+{
+    $stmt = db()->prepare('SELECT g.last_name, g.first_name, g.middle_name
+        FROM bookings b
+        JOIN guests g ON g.id = b.guest_id
+        WHERE b.group_id = ? AND b.guest_id IS NOT NULL
+        ORDER BY b.date_in, b.id
+        LIMIT 1');
+    $stmt->execute([$groupId]);
+    $row = $stmt->fetch();
+    if ($row) {
+        $name = trim(($row['last_name'] ?? '') . ' ' . ($row['first_name'] ?? '') . ' ' . ($row['middle_name'] ?? ''));
+        if ($name !== '') {
+            return $name;
+        }
+    }
+    $stmt = db()->prepare('SELECT name FROM booking_guests WHERE booking_id IN
+        (SELECT id FROM bookings WHERE group_id = ?) AND name <> "" ORDER BY sort, id LIMIT 1');
+    $stmt->execute([$groupId]);
+    return trim((string)($stmt->fetchColumn() ?: ''));
+}
+
+/** Пересчитать название группы по её броням (пустое имя не затирает прежнее). */
+function group_apply_name(int $groupId): void
+{
+    $name = group_name_from_bookings($groupId);
+    if ($name === '') {
+        return;
+    }
+    db()->prepare('UPDATE booking_groups SET name = ? WHERE id = ?')
+        ->execute([mb_substr($name, 0, 160), $groupId]);
+}
+
 function group_create_from_bookings(array $bookingIds, string $user, string $comment = ''): array
 {
     $ids = array_values(array_unique(array_filter(

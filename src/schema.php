@@ -376,6 +376,7 @@ return [
     "CREATE TABLE IF NOT EXISTS booking_groups (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         code VARCHAR(16) NOT NULL UNIQUE,
+        name VARCHAR(160) NOT NULL DEFAULT '',
         guest_id INT UNSIGNED NULL,
         b24_entity_id INT UNSIGNED NULL,
         b24_entity_type VARCHAR(8) NOT NULL DEFAULT '',
