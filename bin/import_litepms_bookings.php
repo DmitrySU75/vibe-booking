@@ -437,6 +437,8 @@ foreach ($ready as $item) {
         'prepaid' => $item['payed'] > 0 ? $item['payed'] : 0,
         'comment' => 'Импорт из LitePMS, бронь ' . $item['external_id'],
         'created_by' => 'Импорт LitePMS',
+        // История LitePMS содержит наложения на один номер — переносим как есть.
+        'allow_overlap' => true,
     ]);
     if (!$result['ok']) {
         $failed[] = $item['external_id'] . ': ' . (string)($result['error'] ?? 'не создана');

@@ -1514,7 +1514,9 @@ function booking_create(array $data, bool $managed = false): array
                 ? (float)$data['total']
                 : hourly_price($roomRow, $timeFrom, $timeTo);
         } else {
-            if (!room_is_free($roomId, $dateIn, $dateOut)) {
+            // allow_overlap — только для исторического импорта: в старой системе
+            // на один номер бывают пересекающиеся брони, и терять их нельзя.
+            if (!room_is_free($roomId, $dateIn, $dateOut) && empty($data['allow_overlap'])) {
                 $pdo->rollBack();
                 return ['ok' => false, 'error' => 'Номер занят на выбранные даты.'];
             }
