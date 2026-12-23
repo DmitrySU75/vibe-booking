@@ -723,6 +723,13 @@ input[type="checkbox"],
 input[type="radio"] {
     margin: 0;
     flex: 0 0 auto;
+    /* Общее правило input { width: 100% } растягивало флажок,
+       из-за чего подпись уезжала в отдельную колонку. */
+    width: auto;
+    min-width: 16px;
+    height: 16px;
+    padding: 0;
+    box-sizing: border-box;
 }
 label:has(> input[type="checkbox"]):not(.rpc-cell),
 label:has(> input[type="radio"]):not(.rpc-cell) {
