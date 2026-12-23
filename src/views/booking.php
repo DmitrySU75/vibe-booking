@@ -25,13 +25,11 @@
     <input type="radio" name="booking-tab" id="btab-client">
     <input type="radio" name="booking-tab" id="btab-services">
     <input type="radio" name="booking-tab" id="btab-payments">
-    <input type="radio" name="booking-tab" id="btab-invoices">
     <nav class="tabs-nav">
         <label for="btab-stay">Информация о заезде</label>
         <label for="btab-client">Информация о клиенте</label>
         <label for="btab-services">Услуги</label>
         <label for="btab-payments">Платежи</label>
-        <label for="btab-invoices">Счета</label>
     </nav>
 
 <div class="tab-panel" id="tpanel-services">
@@ -312,12 +310,6 @@
 <?php endif; ?>
 </div>
 
-<div class="tab-panel" id="tpanel-invoices">
-    <section class="card">
-        <h2>Счета на оплату</h2>
-        <?= view_partial_invoices($b, $invoices ?? [], $companies ?? []) ?>
-    </section>
-</div>
 </div>
 
 <section class="card">

@@ -1442,50 +1442,6 @@ function action_settings_save(): void
         redirect('/settings');
     }
 
-    if (post('section') === 'org') {
-        $digits = static function (string $value): string {
-            return (string)preg_replace('/\D+/', '', $value);
-        };
-        $org = [
-            'org_name'         => mb_substr(trim((string)post('org_name')), 0, 255),
-            'org_inn'          => $digits((string)post('org_inn')),
-            'org_kpp'          => $digits((string)post('org_kpp')),
-            'org_ogrn'         => $digits((string)post('org_ogrn')),
-            'org_address'      => mb_substr(trim((string)post('org_address')), 0, 255),
-            'org_bank'         => mb_substr(trim((string)post('org_bank')), 0, 255),
-            'org_bik'          => $digits((string)post('org_bik')),
-            'org_corr_account' => $digits((string)post('org_corr_account')),
-            'org_account'      => $digits((string)post('org_account')),
-            'org_phone'        => mb_substr(trim((string)post('org_phone')), 0, 40),
-            'org_email'        => mb_substr(trim((string)post('org_email')), 0, 120),
-        ];
-        $errors = [];
-        if ($org['org_inn'] !== '' && !in_array(mb_strlen($org['org_inn']), [10, 12], true)) {
-            $errors[] = 'ИНН должен содержать 10 или 12 цифр.';
-        }
-        if ($org['org_kpp'] !== '' && mb_strlen($org['org_kpp']) !== 9) {
-            $errors[] = 'КПП должен содержать 9 цифр.';
-        }
-        if ($org['org_bik'] !== '' && mb_strlen($org['org_bik']) !== 9) {
-            $errors[] = 'БИК должен содержать 9 цифр.';
-        }
-        if ($org['org_corr_account'] !== '' && mb_strlen($org['org_corr_account']) !== 20) {
-            $errors[] = 'Корр. счёт должен содержать 20 цифр.';
-        }
-        if ($org['org_account'] !== '' && mb_strlen($org['org_account']) !== 20) {
-            $errors[] = 'Расчётный счёт должен содержать 20 цифр.';
-        }
-        if ($errors) {
-            flash('error', implode(' ', $errors));
-            redirect('/settings#org');
-        }
-        foreach ($org as $key => $value) {
-            setting_set($key, $value);
-        }
-        flash('success', 'Реквизиты организации сохранены.');
-        redirect('/settings#org');
-    }
-
     if (post('section') === 'b24') {
         $webhook = mb_substr(trim((string)post('b24_webhook')), 0, 255);
         if ($webhook !== '' && !is_public_https_url($webhook)) {

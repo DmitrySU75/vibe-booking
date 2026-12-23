@@ -742,25 +742,4 @@ return [
         UNIQUE KEY uq_import_map (source, entity, external_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 
-    "CREATE TABLE IF NOT EXISTS invoices (
-        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        number VARCHAR(32) NOT NULL,
-        booking_id INT UNSIGNED NULL,
-        company_id INT UNSIGNED NULL,
-        payer_name VARCHAR(255) NOT NULL DEFAULT '',
-        payer_inn VARCHAR(12) NOT NULL DEFAULT '',
-        payer_kpp VARCHAR(9) NOT NULL DEFAULT '',
-        payer_address VARCHAR(255) NOT NULL DEFAULT '',
-        amount DECIMAL(12,2) NOT NULL DEFAULT 0,
-        paid DECIMAL(12,2) NOT NULL DEFAULT 0,
-        status VARCHAR(16) NOT NULL DEFAULT 'DRAFT',
-        issued_at DATE NULL,
-        due_date DATE NULL,
-        comment VARCHAR(255) NOT NULL DEFAULT '',
-        created_by VARCHAR(120) NOT NULL DEFAULT '',
-        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE KEY uq_invoice_number (number),
-        KEY idx_invoice_booking (booking_id),
-        KEY idx_invoice_company (company_id)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
 ];

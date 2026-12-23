@@ -36,7 +36,6 @@ require __DIR__ . '/../src/scope.php';
 require __DIR__ . '/../src/audit.php';
 require __DIR__ . '/../src/companies.php';
 require __DIR__ . '/../src/services.php';
-require __DIR__ . '/../src/invoices.php';
 require __DIR__ . '/../src/amenities.php';
 require __DIR__ . '/../src/settings.php';
 require __DIR__ . '/../src/dump.php';
@@ -142,7 +141,6 @@ require __DIR__ . '/../src/routes/actions.php';
 require __DIR__ . '/../src/routes/staff_admin.php';
 require __DIR__ . '/../src/routes/structure.php';
 require __DIR__ . '/../src/routes/companies.php';
-require __DIR__ . '/../src/routes/invoices.php';
 require __DIR__ . '/../src/routes/services.php';
 require __DIR__ . '/../src/routes/settings_scope.php';
 require __DIR__ . '/../src/routes/settings_dev.php';
@@ -384,24 +382,6 @@ function dispatch(string $method, string $path): void
         require_perm('booking.edit');
         csrf_check();
         action_booking_detach_group((int)$m[1]);
-        return;
-    }
-    if (preg_match('#^/booking/(\d+)/invoice$#', $path, $m) && $method === 'POST') {
-        require_perm('booking.edit');
-        csrf_check();
-        action_booking_invoice((int)$m[1]);
-        return;
-    }
-    if (preg_match('#^/invoice/(\d+)$#', $path, $m) && $method === 'GET') {
-        page_invoice((int)$m[1]);
-        return;
-    }
-    if (preg_match('#^/invoice/(\d+)/pay$#', $path, $m) && $method === 'POST') {
-        action_invoice_pay((int)$m[1]);
-        return;
-    }
-    if (preg_match('#^/invoice/(\d+)/cancel$#', $path, $m) && $method === 'POST') {
-        action_invoice_cancel((int)$m[1]);
         return;
     }
     if (preg_match('#^/booking/(\d+)/services$#', $path, $m) && $method === 'POST') {

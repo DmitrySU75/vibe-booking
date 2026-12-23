@@ -444,7 +444,6 @@ function page_booking(int $id): void
         'providers' => payment_providers(),
         'nights' => nights_between((string)$booking['date_in'], (string)$booking['date_out']),
         'profile' => object_profile_for_room((int)$booking['room_id']),
-        'invoices' => invoices_for_booking($id),
         'companies' => companies_all(),
     ]);
 }
