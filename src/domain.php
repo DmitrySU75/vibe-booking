@@ -2192,13 +2192,101 @@ function guest_get(int $id): ?array
     return $row ?: null;
 }
 
+/**
+ * Телефон в 10 цифрах без кода страны: «+7 (912) 044-74-44» → 9120447444.
+ * Возвращает '' если распознать номер нельзя.
+ */
+function phone_digits(string $raw): string
+{
+    $digits = (string)preg_replace('/\D+/', '', $raw);
+    if ($digits === '') {
+        return '';
+    }
+    if (strlen($digits) === 11 && ($digits[0] === '7' || $digits[0] === '8')) {
+        return substr($digits, 1);
+    }
+    if (strlen($digits) === 10) {
+        return $digits;
+    }
+    return '';
+}
+
+/**
+ * Единый вид телефона: +7 (912) 044-74-44. Нераспознанное — как ввели.
+ */
+function phone_format(string $raw): string
+{
+    $digits = phone_digits($raw);
+    if ($digits === '') {
+        return trim($raw);
+    }
+    return '+7 (' . substr($digits, 0, 3) . ') ' . substr($digits, 3, 3)
+        . '-' . substr($digits, 6, 2) . '-' . substr($digits, 8, 2);
+}
+
+/**
+ * Ключ поиска гостя: ФИО в нижнем регистре + 10 цифр телефона.
+ * Без телефона ключа нет — такие карточки не склеиваются автоматически.
+ */
+function guest_name_phone_key(string $lastName, string $firstName, string $middleName, string $phone): ?string
+{
+    $digits = phone_digits($phone);
+    if ($digits === '') {
+        return null;
+    }
+    $norm = static function (string $value): string {
+        return mb_strtolower(preg_replace('/\s+/u', ' ', trim($value)) ?? '');
+    };
+    return $norm($lastName) . '|' . $norm($firstName) . '|' . $norm($middleName) . '|' . $digits;
+}
+
+/**
+ * Индекс гостей по ФИО+телефону. Строится один раз за запрос.
+ */
+function guest_name_phone_index(?string $addKey = null, ?int $addId = null, bool $reset = false): array
+{
+    static $index = null;
+    if ($index === null || $reset) {
+        $index = [];
+        foreach (db()->query('SELECT id, last_name, first_name, middle_name, phone FROM guests')->fetchAll() as $row) {
+            $key = guest_name_phone_key(
+                (string)$row['last_name'],
+                (string)$row['first_name'],
+                (string)$row['middle_name'],
+                (string)$row['phone']
+            );
+            if ($key === null || isset($index[$key])) {
+                continue;
+            }
+            $index[$key] = (int)$row['id'];
+        }
+    }
+    if ($addKey !== null && $addId !== null) {
+        $index[$addKey] = $addId;
+    }
+    return $index;
+}
+
+/**
+ * Поиск существующего гостя строго по ФИО + телефону.
+ */
+function guest_find_by_name_phone(string $lastName, string $firstName, string $middleName, string $phone): ?int
+{
+    $key = guest_name_phone_key($lastName, $firstName, $middleName, $phone);
+    if ($key === null) {
+        return null;
+    }
+    $index = guest_name_phone_index();
+    return $index[$key] ?? null;
+}
+
 function guest_save(?int $id, array $data): int
 {
     $fields = [
             'last_name'   => mb_substr(trim((string)($data['last_name'] ?? '')), 0, 255),
             'first_name'  => mb_substr(trim((string)($data['first_name'] ?? '')), 0, 255),
             'middle_name' => mb_substr(trim((string)($data['middle_name'] ?? '')), 0, 255),
-        'phone'       => mb_substr(preg_replace('/[^\d\+\-\(\) ]/', '', (string)($data['phone'] ?? '')) ?? '', 0, 32),
+        'phone'       => mb_substr(phone_format((string)($data['phone'] ?? '')), 0, 32),
         'email'       => mb_substr(trim((string)($data['email'] ?? '')), 0, 120),
         'country'     => mb_substr(trim((string)($data['country'] ?? '')), 0, 80),
         'note'        => mb_substr(trim((string)($data['note'] ?? '')), 0, 2000),
@@ -2212,9 +2300,24 @@ function guest_save(?int $id, array $data): int
             ->execute([...array_values($fields), $id]);
         return $id;
     }
+    // Один и тот же человек не должен заводиться дважды: ищем по ФИО + телефону.
+    $existing = guest_find_by_name_phone(
+        $fields['last_name'],
+        $fields['first_name'],
+        $fields['middle_name'],
+        $fields['phone']
+    );
+    if ($existing !== null) {
+        return $existing;
+    }
     db()->prepare('INSERT INTO guests (last_name, first_name, middle_name, phone, email, country, note, created_at) VALUES (?,?,?,?,?,?,?,NOW())')
         ->execute(array_values($fields));
-    return (int)db()->lastInsertId();
+    $newId = (int)db()->lastInsertId();
+    $key = guest_name_phone_key($fields['last_name'], $fields['first_name'], $fields['middle_name'], $fields['phone']);
+    if ($key !== null) {
+        guest_name_phone_index($key, $newId);
+    }
+    return $newId;
 }
 
 function guest_bookings(int $guestId): array
