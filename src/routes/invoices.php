@@ -86,6 +86,8 @@ function invoice_org_requisites(): array
         'ogrn'    => (string)setting_get('org_ogrn', ''),
         'address' => (string)setting_get('org_address', ''),
         'bank'    => (string)setting_get('org_bank', ''),
+        'bik'     => (string)setting_get('org_bik', ''),
+        'corr'    => (string)setting_get('org_corr_account', ''),
         'account' => (string)setting_get('org_account', ''),
         'phone'   => (string)setting_get('org_phone', ''),
         'email'   => (string)setting_get('org_email', ''),

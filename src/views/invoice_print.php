@@ -1,6 +1,6 @@
 <?php
 /**
- * Печатная форма счёта на оплату.
+ * Печатная форма счёта на оплату (стандартная форма для юрлиц).
  * @var array $invoice
  * @var array|null $booking
  * @var array $org
@@ -8,133 +8,209 @@
 $b = $booking;
 $period = '';
 if ($b) {
-    $period = dd((string)$b['date_in']) . (($b['kind'] ?? 'NIGHT') === 'HOUR' ? '' : ' — ' . dd((string)$b['date_out']));
+    $period = dd((string)$b['date_in'])
+        . (($b['kind'] ?? 'NIGHT') === 'HOUR' ? '' : ' — ' . dd((string)$b['date_out']));
 }
-$serviceRows = [];
-if ($b) {
-    $serviceRows = booking_services_all((int)$b['id']);
-}
+$serviceRows = $b ? booking_services_all((int)$b['id']) : [];
 $lodging = $b ? (float)($b['lodging_total'] ?? 0) : 0.0;
 if ($b && $lodging <= 0) {
     $lodging = (float)$b['total'] - (float)booking_services_total((int)$b['id']);
 }
+$nights = $b ? max(1, nights_between((string)$b['date_in'], (string)$b['date_out'])) : 0;
+$taxAmount = $b ? (float)($b['tax_amount'] ?? 0) : 0.0;
+$rows = [];
+if ($b) {
+    $rows[] = [
+        'title' => 'Проживание: ' . (string)$b['room_name'] . ' (' . (string)$b['type_name'] . '), ' . $period
+            . (!empty($b['code']) ? ', бронь ' . (string)$b['code'] : ''),
+        'qty' => $nights,
+        'unit' => 'сут.',
+        'price' => $nights > 0 ? round($lodging / $nights, 2) : $lodging,
+        'amount' => $lodging,
+    ];
+    foreach ($serviceRows as $sv) {
+        $rows[] = [
+            'title' => (string)$sv['name'],
+            'qty' => (int)$sv['qty'],
+            'unit' => 'шт.',
+            'price' => (float)$sv['price'],
+            'amount' => (float)$sv['amount'],
+        ];
+    }
+}
+$total = (float)$invoice['amount'];
 ?>
 <!doctype html>
 <html lang="ru">
 <head>
     <meta charset="utf-8">
-    <title>Счёт <?= e((string)$invoice['number']) ?></title>
+    <title>Счёт № <?= e((string)$invoice['number']) ?></title>
     <style>
-        body { font-family: "DejaVu Sans", Arial, sans-serif; color: #1a1a1a; margin: 28px; font-size: 14px; }
-        h1 { font-size: 20px; margin: 0 0 4px; }
-        .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
-        .muted { color: #666; }
-        .requisites { font-size: 12px; line-height: 1.5; }
-        table { width: 100%; border-collapse: collapse; margin: 18px 0; }
-        th, td { border: 1px solid #999; padding: 7px 9px; text-align: left; vertical-align: top; }
-        th { background: #f0f0f0; font-weight: 600; }
-        .num { text-align: right; white-space: nowrap; }
-        .total td { font-weight: 700; }
-        .sign { display: flex; justify-content: space-between; margin-top: 34px; font-size: 13px; }
-        .print-bar { margin-bottom: 16px; }
-        @media print { .print-bar { display: none; } body { margin: 0; } }
+        @page { size: A4; margin: 14mm 12mm; }
+        body {
+            font-family: "Times New Roman", "DejaVu Serif", serif;
+            color: #000;
+            margin: 24px;
+            font-size: 12pt;
+            line-height: 1.35;
+        }
+        .print-bar { margin-bottom: 18px; font-family: Arial, sans-serif; font-size: 11pt; }
+        .print-bar button {
+            padding: 7px 16px;
+            border: 1px solid #2a6df4;
+            border-radius: 7px;
+            background: #2a6df4;
+            color: #fff;
+            cursor: pointer;
+            font-size: 11pt;
+        }
+        .print-bar a { margin-left: 14px; color: #2a6df4; }
+        .bank {
+            border-bottom: 2px solid #000;
+            padding-bottom: 6px;
+            margin-bottom: 4px;
+            font-size: 10.5pt;
+        }
+        .bank .line { display: flex; gap: 10px; }
+        .bank .line b { min-width: 62px; }
+        .bank .name { font-weight: 700; margin-top: 4px; }
+        .title { display: flex; justify-content: space-between; align-items: baseline; margin: 14px 0 2px; }
+        .title h1 { font-size: 17pt; margin: 0; }
+        .title .date { font-size: 12pt; }
+        .parties { font-size: 11pt; margin: 10px 0; }
+        .parties p { margin: 2px 0; }
+        table.items { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        table.items th, table.items td {
+            border: 1px solid #000;
+            padding: 5px 6px;
+            vertical-align: top;
+        }
+        table.items th { font-weight: 400; text-align: center; font-size: 10.5pt; }
+        table.items td.num { text-align: right; white-space: nowrap; }
+        table.items td.center { text-align: center; }
+        table.totals { width: 100%; margin-top: 6px; font-size: 11pt; }
+        table.totals td { padding: 2px 6px; }
+        table.totals td.label { text-align: right; }
+        table.totals td.value { text-align: right; width: 130px; white-space: nowrap; }
+        .words { margin-top: 10px; font-size: 11pt; }
+        .sign { display: flex; justify-content: space-between; gap: 40px; margin-top: 40px; font-size: 11pt; }
+        .sign div { flex: 1; }
+        .sign .line { display: inline-block; border-bottom: 1px solid #000; min-width: 150px; }
+        .muted { color: #555; }
+        @media print {
+            .print-bar { display: none; }
+            body { margin: 0; }
+        }
     </style>
 </head>
 <body>
 <div class="print-bar">
-    <button onclick="window.print()">Печать / сохранить в PDF</button>
-    <a href="/booking/<?= $b ? (int)$b['id'] : 0 ?>">Вернуться к брони</a>
+    <button type="button" id="btn-print" data-print>Печать / сохранить в PDF</button>
+    <a href="/booking/<?= $b ? (int)$b['id'] : 0 ?>#invoices">Вернуться к брони</a>
 </div>
 
-<div class="head">
-    <div>
-        <h1>Счёт на оплату № <?= e((string)$invoice['number']) ?></h1>
-        <p class="muted">от <?= e($invoice['issued_at'] ? date('d.m.Y', strtotime((string)$invoice['issued_at'])) : '—') ?></p>
+<div class="bank">
+    <?php if ((string)$org['bank'] !== ''): ?>
+        <div class="line"><b>Банк</b><span><?= e((string)$org['bank']) ?></span></div>
+    <?php endif; ?>
+    <div class="line">
+        <?php if ((string)$org['bik'] !== ''): ?><b>БИК</b><span><?= e((string)$org['bik']) ?></span><?php endif; ?>
+        <?php if ((string)$org['corr'] !== ''): ?><b>К/с</b><span><?= e((string)$org['corr']) ?></span><?php endif; ?>
     </div>
-    <div class="requisites">
-        <?php if ((string)$org['name'] !== ''): ?>
-            <b><?= e((string)$org['name']) ?></b><br>
-        <?php endif; ?>
-        <?php if ((string)$org['inn'] !== ''): ?>ИНН <?= e((string)$org['inn']) ?><?php endif; ?>
-        <?php if ((string)$org['kpp'] !== ''): ?> · КПП <?= e((string)$org['kpp']) ?><?php endif; ?><br>
-        <?php if ((string)$org['address'] !== ''): ?><?= e((string)$org['address']) ?><br><?php endif; ?>
-        <?php if ((string)$org['phone'] !== ''): ?>Тел. <?= e((string)$org['phone']) ?><?php endif; ?>
-        <?php if ((string)$org['email'] !== ''): ?> · <?= e((string)$org['email']) ?><?php endif; ?>
+    <?php if ((string)$org['account'] !== ''): ?>
+        <div class="line"><b>Р/с</b><span><?= e((string)$org['account']) ?></span></div>
+    <?php endif; ?>
+    <div class="line">
+        <?php if ((string)$org['inn'] !== ''): ?><b>ИНН</b><span><?= e((string)$org['inn']) ?></span><?php endif; ?>
+        <?php if ((string)$org['kpp'] !== ''): ?><b>КПП</b><span><?= e((string)$org['kpp']) ?></span><?php endif; ?>
     </div>
+    <?php if ((string)$org['name'] !== ''): ?>
+        <div class="name">Получатель: <?= e((string)$org['name']) ?></div>
+    <?php endif; ?>
 </div>
 
-<table>
-    <tr>
-        <th style="width:50%">Плательщик</th>
-        <th>Банковские реквизиты исполнителя</th>
-    </tr>
-    <tr>
-        <td>
-            <b><?= e((string)$invoice['payer_name']) ?></b><br>
-            <?php if ((string)$invoice['payer_inn'] !== ''): ?>ИНН <?= e((string)$invoice['payer_inn']) ?><br><?php endif; ?>
-            <?php if ((string)$invoice['payer_kpp'] !== ''): ?>КПП <?= e((string)$invoice['payer_kpp']) ?><br><?php endif; ?>
-            <?php if ((string)$invoice['payer_address'] !== ''): ?><?= e((string)$invoice['payer_address']) ?><?php endif; ?>
-        </td>
-        <td class="requisites">
-            <?php if ((string)$org['bank'] !== ''): ?><?= e((string)$org['bank']) ?><br><?php endif; ?>
-            <?php if ((string)$org['account'] !== ''): ?>Р/с <?= e((string)$org['account']) ?><?php endif; ?>
-            <?php if ((string)$org['bank'] === '' && (string)$org['account'] === ''): ?>
-                <span class="muted">Реквизиты заполняются в настройках организации.</span>
-            <?php endif; ?>
-        </td>
-    </tr>
-</table>
+<div class="title">
+    <h1>Счёт на оплату № <?= e((string)$invoice['number']) ?></h1>
+    <span class="date">от <?= e($invoice['issued_at'] ? date('d.m.Y', strtotime((string)$invoice['issued_at'])) : '—') ?> г.</span>
+</div>
 
-<table>
+<div class="parties">
+    <p>
+        <b>Поставщик (Исполнитель):</b>
+        <?= e((string)$org['name'] ?: '—') ?>,
+        <?= e((string)$org['address']) ?>
+        <?php if ((string)$org['inn'] !== ''): ?>, ИНН <?= e((string)$org['inn']) ?><?php endif; ?>
+        <?php if ((string)$org['kpp'] !== ''): ?>, КПП <?= e((string)$org['kpp']) ?><?php endif; ?>
+        <?php if ((string)$org['phone'] !== ''): ?>, тел. <?= e((string)$org['phone']) ?><?php endif; ?>
+    </p>
+    <p>
+        <b>Покупатель (Заказчик):</b>
+        <?= e((string)$invoice['payer_name']) ?>
+        <?php if ((string)$invoice['payer_inn'] !== ''): ?>, ИНН <?= e((string)$invoice['payer_inn']) ?><?php endif; ?>
+        <?php if ((string)$invoice['payer_kpp'] !== ''): ?>, КПП <?= e((string)$invoice['payer_kpp']) ?><?php endif; ?>
+        <?php if ((string)$invoice['payer_address'] !== ''): ?>, <?= e((string)$invoice['payer_address']) ?><?php endif; ?>
+    </p>
+</div>
+
+<table class="items">
     <thead>
     <tr>
-        <th style="width:40px">№</th>
-        <th>Наименование</th>
-        <th style="width:90px">Кол-во</th>
-        <th style="width:120px">Цена</th>
-        <th style="width:130px">Сумма</th>
+        <th style="width:34px">№</th>
+        <th>Наименование работ, услуг</th>
+        <th style="width:60px">Кол-во</th>
+        <th style="width:52px">Ед.</th>
+        <th style="width:96px">Цена</th>
+        <th style="width:104px">Сумма</th>
     </tr>
     </thead>
     <tbody>
-    <?php $n = 0; ?>
-    <?php if ($b): ?>
-        <?php $n++; ?>
-        <tr>
-            <td><?= $n ?></td>
-            <td>
-                Проживание: <?= e((string)$b['room_name']) ?> (<?= e((string)$b['type_name']) ?>),
-                <?= e($period) ?><?= !empty($b['code']) ? ', бронь ' . e((string)$b['code']) : '' ?>
-            </td>
-            <td class="num"><?= max(1, nights_between((string)$b['date_in'], (string)$b['date_out'])) ?> сут.</td>
-            <td class="num"><?= e(money2($lodging)) ?></td>
-            <td class="num"><?= e(money2($lodging)) ?></td>
-        </tr>
-        <?php foreach ($serviceRows as $sv): ?>
-            <?php $n++; ?>
-            <tr>
-                <td><?= $n ?></td>
-                <td><?= e((string)$sv['name']) ?></td>
-                <td class="num"><?= (int)$sv['qty'] ?></td>
-                <td class="num"><?= e(money2((float)$sv['price'])) ?></td>
-                <td class="num"><?= e(money2((float)$sv['amount'])) ?></td>
-            </tr>
-        <?php endforeach; ?>
+    <?php if (!$rows): ?>
+        <tr><td colspan="6" class="center">Услуги по счёту</td></tr>
     <?php endif; ?>
-    <tr class="total">
-        <td colspan="4" class="num">Итого к оплате</td>
-        <td class="num"><?= e(money2((float)$invoice['amount'])) ?></td>
-    </tr>
+    <?php foreach ($rows as $i => $row): ?>
+        <tr>
+            <td class="center"><?= $i + 1 ?></td>
+            <td><?= e((string)$row['title']) ?></td>
+            <td class="center"><?= (int)$row['qty'] ?></td>
+            <td class="center"><?= e((string)$row['unit']) ?></td>
+            <td class="num"><?= e(money2((float)$row['price'])) ?></td>
+            <td class="num"><?= e(money2((float)$row['amount'])) ?></td>
+        </tr>
+    <?php endforeach; ?>
     </tbody>
 </table>
 
-<p class="muted">
-    Оплатить до <?= e($invoice['due_date'] ? date('d.m.Y', strtotime((string)$invoice['due_date'])) : '—') ?>.
-    <?php if ((string)$invoice['comment'] !== ''): ?>Назначение платежа: <?= e((string)$invoice['comment']) ?>.<?php endif; ?>
+<table class="totals">
+    <tr>
+        <td class="label">Итого:</td>
+        <td class="value"><?= e(money2($total)) ?></td>
+    </tr>
+    <tr>
+        <td class="label"><?= $taxAmount > 0 ? 'В том числе НДС:' : 'Без налога (НДС):' ?></td>
+        <td class="value"><?= $taxAmount > 0 ? e(money2($taxAmount)) : '—' ?></td>
+    </tr>
+    <tr>
+        <td class="label"><b>Всего к оплате:</b></td>
+        <td class="value"><b><?= e(money2($total)) ?></b></td>
+    </tr>
+</table>
+
+<p class="words">
+    Всего наименований <?= max(1, count($rows)) ?>, на сумму <?= e(money2($total)) ?> руб.<br>
+    <b><?= e(money_in_words($total)) ?></b>
+</p>
+
+<p class="muted" style="font-size:10.5pt;margin-top:10px">
+    Оплатить до <?= e($invoice['due_date'] ? date('d.m.Y', strtotime((string)$invoice['due_date'])) : '—') ?> г.
+    <?php if ((string)$invoice['comment'] !== ''): ?>
+        Назначение платежа: <?= e((string)$invoice['comment']) ?>.
+    <?php endif; ?>
 </p>
 
 <div class="sign">
-    <div>Руководитель ______________________</div>
-    <div>Бухгалтер ______________________</div>
+    <div>Руководитель <span class="line"></span></div>
+    <div>Бухгалтер <span class="line"></span></div>
 </div>
+<script src="/assets/print.js" defer></script>
 </body>
 </html>

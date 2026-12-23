@@ -20,6 +20,27 @@
         </form>
     </section>
 
+    <section class="card" id="org">
+        <h2>Реквизиты организации</h2>
+        <p class="muted" style="margin-top:-6px">Печатаются в счёте на оплату для юрлиц.</p>
+        <form class="stack" method="post" action="/settings">
+            <?= csrf_field() ?>
+            <input type="hidden" name="section" value="org">
+            <label>Наименование<input name="org_name" value="<?= e((string)setting_get('org_name', '')) ?>" maxlength="255"></label>
+            <label>ИНН<input name="org_inn" value="<?= e((string)setting_get('org_inn', '')) ?>" maxlength="12" inputmode="numeric"></label>
+            <label>КПП<input name="org_kpp" value="<?= e((string)setting_get('org_kpp', '')) ?>" maxlength="9" inputmode="numeric"></label>
+            <label>ОГРН / ОГРНИП<input name="org_ogrn" value="<?= e((string)setting_get('org_ogrn', '')) ?>" maxlength="15" inputmode="numeric"></label>
+            <label>Юридический адрес<input name="org_address" value="<?= e((string)setting_get('org_address', '')) ?>" maxlength="255"></label>
+            <label>Банк<input name="org_bank" value="<?= e((string)setting_get('org_bank', '')) ?>" maxlength="255"></label>
+            <label>БИК<input name="org_bik" value="<?= e((string)setting_get('org_bik', '')) ?>" maxlength="9" inputmode="numeric"></label>
+            <label>Корр. счёт<input name="org_corr_account" value="<?= e((string)setting_get('org_corr_account', '')) ?>" maxlength="20" inputmode="numeric"></label>
+            <label>Расчётный счёт<input name="org_account" value="<?= e((string)setting_get('org_account', '')) ?>" maxlength="20" inputmode="numeric"></label>
+            <label>Телефон<input name="org_phone" value="<?= e((string)setting_get('org_phone', '')) ?>" maxlength="40"></label>
+            <label>E-mail<input name="org_email" value="<?= e((string)setting_get('org_email', '')) ?>" maxlength="120"></label>
+            <button class="btn" type="submit">Сохранить</button>
+        </form>
+    </section>
+
     <section class="card">
         <h2>Интеграция с Битрикс24</h2>
         <form class="stack" method="post" action="/settings/save">

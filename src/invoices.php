@@ -176,3 +176,83 @@ function view_partial_invoices(array $booking, array $invoices, array $companies
     include __DIR__ . '/views/invoice_panel.php';
     return (string)ob_get_clean();
 }
+
+/**
+ * Сумма прописью для печатной формы счёта: «Двадцать пять тысяч рублей 00 копеек».
+ */
+function money_in_words(float $amount): string
+{
+    $rubles = (int)floor(round($amount, 2));
+    $kopecks = (int)round((round($amount, 2) - $rubles) * 100);
+
+    $units = [
+        '', 'один', 'два', 'три', 'четыре', 'пять', 'шесть', 'семь', 'восемь', 'девять',
+        'десять', 'одиннадцать', 'двенадцать', 'тринадцать', 'четырнадцать',
+        'пятнадцать', 'шестнадцать', 'семнадцать', 'восемнадцать', 'девятнадцать',
+    ];
+    $unitsFemale = $units;
+    $unitsFemale[1] = 'одна';
+    $unitsFemale[2] = 'две';
+    $tens = [
+        '', '', 'двадцать', 'тридцать', 'сорок', 'пятьдесят',
+        'шестьдесят', 'семьдесят', 'восемьдесят', 'девяносто',
+    ];
+    $hundreds = [
+        '', 'сто', 'двести', 'триста', 'четыреста', 'пятьсот',
+        'шестьсот', 'семьсот', 'восемьсот', 'девятьсот',
+    ];
+
+    $plural = static function (int $n, array $forms): string {
+        $mod100 = $n % 100;
+        $mod10 = $n % 10;
+        if ($mod100 >= 11 && $mod100 <= 19) {
+            return $forms[2];
+        }
+        if ($mod10 === 1) {
+            return $forms[0];
+        }
+        if ($mod10 >= 2 && $mod10 <= 4) {
+            return $forms[1];
+        }
+        return $forms[2];
+    };
+
+    $triple = static function (int $n, bool $female) use ($units, $unitsFemale, $tens, $hundreds): string {
+        $words = [];
+        $h = intdiv($n, 100);
+        if ($h > 0) {
+            $words[] = $hundreds[$h];
+        }
+        $rest = $n % 100;
+        if ($rest >= 20) {
+            $words[] = $tens[intdiv($rest, 10)];
+            $rest %= 10;
+        }
+        if ($rest > 0) {
+            $words[] = $female ? $unitsFemale[$rest] : $units[$rest];
+        }
+        return trim(implode(' ', $words));
+    };
+
+    $parts = [];
+    $millions = intdiv($rubles, 1000000);
+    $thousands = intdiv($rubles % 1000000, 1000);
+    $small = $rubles % 1000;
+
+    if ($millions > 0) {
+        $parts[] = $triple($millions, false) . ' ' . $plural($millions, ['миллион', 'миллиона', 'миллионов']);
+    }
+    if ($thousands > 0) {
+        $parts[] = $triple($thousands, true) . ' ' . $plural($thousands, ['тысяча', 'тысячи', 'тысяч']);
+    }
+    if ($small > 0 || $rubles === 0) {
+        $parts[] = $triple($small, false);
+    }
+    $words = trim(implode(' ', $parts));
+    $words = $words === '' ? 'ноль' : $words;
+
+    $kop = str_pad((string)$kopecks, 2, '0', STR_PAD_LEFT);
+    return mb_strtoupper(mb_substr($words, 0, 1)) . mb_substr($words, 1)
+        . ' ' . $plural($rubles, ['рубль', 'рубля', 'рублей'])
+        . ' ' . $kop . ' ' . $plural($kopecks, ['копейка', 'копейки', 'копеек']);
+}
