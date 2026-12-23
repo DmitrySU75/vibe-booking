@@ -778,6 +778,32 @@ function group_remove_item(int $groupId, int $bookingId, string $user): array
  * Автоматическое правило (один объект, одинаковые даты) здесь не требуется —
  * менеджер сам решает, что считать групповым заездом.
  */
+/**
+ * Приводит данные клиента к виду «Фамилия Имя»: отбрасывает отчество,
+ * если оно попало в то же поле, и убирает повтор фамилии в имени.
+ * Организации (ИП, ООО и т.п.) не сокращаются.
+ */
+function group_person_name(string $lastName, string $firstName): string
+{
+    $lastWords = preg_split('/\s+/u', trim($lastName)) ?: [];
+    $firstWords = preg_split('/\s+/u', trim($firstName)) ?: [];
+    $lastWords = array_values(array_filter($lastWords, static fn(string $w): bool => $w !== ''));
+    $firstWords = array_values(array_filter($firstWords, static fn(string $w): bool => $w !== ''));
+
+    $orgPrefixes = ['ИП', 'ООО', 'АО', 'ПАО', 'ЗАО', 'ОАО', 'ФГУП', 'ГУП', 'МУП', 'НКО', 'АНО'];
+    if ($lastWords && in_array(mb_strtoupper($lastWords[0]), $orgPrefixes, true)) {
+        $tail = $firstWords[0] ?? '';
+        return trim($lastName . ' ' . $tail);
+    }
+
+    $surname = $lastWords[0] ?? '';
+    $name = $firstWords[0] ?? '';
+    if ($surname !== '' && $name !== '' && mb_strtolower($surname) === mb_strtolower($name)) {
+        $name = $firstWords[1] ?? '';
+    }
+    return trim($surname . ' ' . $name);
+}
+
 /** Название группы для интерфейса: клиент, а код G… остаётся идентификатором. */
 function group_display_name(array $group): string
 {
@@ -798,7 +824,7 @@ function group_name_from_bookings(int $groupId): string
     $row = $stmt->fetch();
     if ($row) {
         // Название группы — только фамилия и имя, отчество не выводим.
-        $name = trim(($row['last_name'] ?? '') . ' ' . ($row['first_name'] ?? ''));
+        $name = group_person_name((string)($row['last_name'] ?? ''), (string)($row['first_name'] ?? ''));
         if ($name !== '') {
             return $name;
         }
