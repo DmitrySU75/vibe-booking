@@ -779,29 +779,25 @@ function group_remove_item(int $groupId, int $bookingId, string $user): array
  * менеджер сам решает, что считать групповым заездом.
  */
 /**
- * Приводит данные клиента к виду «Фамилия Имя»: отбрасывает отчество,
- * если оно попало в то же поле, и убирает повтор фамилии в имени.
- * Организации (ИП, ООО и т.п.) не сокращаются.
+ * Название группы — «Фамилия Имя» из полей целиком.
+ * Менеджеры пишут в поля по несколько слов, поэтому содержимое не обрезаем:
+ * сохраняем всё, что введено, убирая только полный повтор одного поля в другом.
  */
 function group_person_name(string $lastName, string $firstName): string
 {
-    $lastWords = preg_split('/\s+/u', trim($lastName)) ?: [];
-    $firstWords = preg_split('/\s+/u', trim($firstName)) ?: [];
-    $lastWords = array_values(array_filter($lastWords, static fn(string $w): bool => $w !== ''));
-    $firstWords = array_values(array_filter($firstWords, static fn(string $w): bool => $w !== ''));
+    $last = trim(preg_replace('/\s+/u', ' ', $lastName) ?? '');
+    $first = trim(preg_replace('/\s+/u', ' ', $firstName) ?? '');
 
-    $orgPrefixes = ['ИП', 'ООО', 'АО', 'ПАО', 'ЗАО', 'ОАО', 'ФГУП', 'ГУП', 'МУП', 'НКО', 'АНО'];
-    if ($lastWords && in_array(mb_strtoupper($lastWords[0]), $orgPrefixes, true)) {
-        $tail = $firstWords[0] ?? '';
-        return trim($lastName . ' ' . $tail);
+    if ($last === '') {
+        return $first;
     }
-
-    $surname = $lastWords[0] ?? '';
-    $name = $firstWords[0] ?? '';
-    if ($surname !== '' && $name !== '' && mb_strtolower($surname) === mb_strtolower($name)) {
-        $name = $firstWords[1] ?? '';
+    if ($first === '') {
+        return $last;
     }
-    return trim($surname . ' ' . $name);
+    if (mb_strtolower($last) === mb_strtolower($first)) {
+        return $last;
+    }
+    return $last . ' ' . $first;
 }
 
 /** Название группы для интерфейса: клиент, а код G… остаётся идентификатором. */
@@ -843,7 +839,7 @@ function group_apply_name(int $groupId): void
         return;
     }
     db()->prepare('UPDATE booking_groups SET name = ? WHERE id = ?')
-        ->execute([mb_substr($name, 0, 160), $groupId]);
+        ->execute([mb_substr($name, 0, 255), $groupId]);
 }
 
 function group_create_from_bookings(array $bookingIds, string $user, string $comment = ''): array

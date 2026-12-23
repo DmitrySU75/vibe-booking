@@ -42,7 +42,7 @@ foreach ($rows as $row) {
     $filled++;
     if ($apply) {
         db()->prepare('UPDATE booking_groups SET name = ? WHERE id = ?')
-            ->execute([mb_substr($name, 0, 160), $groupId]);
+            ->execute([mb_substr($name, 0, 255), $groupId]);
     }
     if ($filled <= 10) {
         echo '  ' . $row['code'] . ' → ' . $name . "\n";

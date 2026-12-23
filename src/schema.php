@@ -225,9 +225,9 @@ return [
 
     "CREATE TABLE IF NOT EXISTS guests (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-        last_name VARCHAR(80) NOT NULL DEFAULT '',
-        first_name VARCHAR(80) NOT NULL DEFAULT '',
-        middle_name VARCHAR(80) NOT NULL DEFAULT '',
+        last_name VARCHAR(255) NOT NULL DEFAULT '',
+        first_name VARCHAR(255) NOT NULL DEFAULT '',
+        middle_name VARCHAR(255) NOT NULL DEFAULT '',
         phone VARCHAR(32) NOT NULL DEFAULT '',
         email VARCHAR(120) NOT NULL DEFAULT '',
         country VARCHAR(80) NOT NULL DEFAULT '',
@@ -355,10 +355,10 @@ return [
     "CREATE TABLE IF NOT EXISTS booking_guests (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         booking_id INT UNSIGNED NOT NULL,
-        name VARCHAR(160) NOT NULL DEFAULT '',
-        last_name VARCHAR(80) NOT NULL DEFAULT '',
-        first_name VARCHAR(80) NOT NULL DEFAULT '',
-        middle_name VARCHAR(80) NOT NULL DEFAULT '',
+        name VARCHAR(255) NOT NULL DEFAULT '',
+        last_name VARCHAR(255) NOT NULL DEFAULT '',
+        first_name VARCHAR(255) NOT NULL DEFAULT '',
+        middle_name VARCHAR(255) NOT NULL DEFAULT '',
         birth_date DATE NULL,
         phone VARCHAR(32) NOT NULL DEFAULT '',
         doc_type VARCHAR(32) NOT NULL DEFAULT '',
@@ -376,7 +376,7 @@ return [
     "CREATE TABLE IF NOT EXISTS booking_groups (
         id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
         code VARCHAR(16) NOT NULL UNIQUE,
-        name VARCHAR(160) NOT NULL DEFAULT '',
+        name VARCHAR(255) NOT NULL DEFAULT '',
         guest_id INT UNSIGNED NULL,
         b24_entity_id INT UNSIGNED NULL,
         b24_entity_type VARCHAR(8) NOT NULL DEFAULT '',

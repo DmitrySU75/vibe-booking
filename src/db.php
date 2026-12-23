@@ -588,6 +588,41 @@ function db_upgrade(PDO $pdo): void
         }
     }
 
+    // Поля ФИО и названия групп расширены до 255 символов: менеджеры пишут
+    // в «Имя» и «Фамилию» по несколько слов, и обрезать содержимое нельзя.
+    if (db_is_mysql()) {
+        $widen = [
+            'guests'          => ['last_name', 'first_name', 'middle_name'],
+            'booking_guests'  => ['last_name', 'first_name', 'middle_name'],
+        ];
+        foreach ($widen as $table => $columns) {
+            $existing = db_table_columns($pdo, $table);
+            if (!$existing) {
+                continue;
+            }
+            foreach ($columns as $column) {
+                if (!in_array($column, $existing, true)) {
+                    continue;
+                }
+                try {
+                    $pdo->exec(sprintf("ALTER TABLE %s MODIFY %s VARCHAR(255) NOT NULL DEFAULT ''", $table, $column));
+                } catch (Throwable $e) {
+                    app_log('upgrade column widening failed', [
+                        'table' => $table, 'column' => $column, 'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+        }
+        $groupColumns = db_table_columns($pdo, 'booking_groups');
+        if ($groupColumns && in_array('name', $groupColumns, true)) {
+            try {
+                $pdo->exec("ALTER TABLE booking_groups MODIFY name VARCHAR(255) NOT NULL DEFAULT ''");
+            } catch (Throwable $e) {
+                app_log('upgrade group name widening failed', ['error' => $e->getMessage()]);
+            }
+        }
+    }
+
     // Выходные раньше задавались наценкой в процентах. Проценты теряли копейки
     // (5200 + 5.77% = 5500.04), поэтому цена стала абсолютной: переносим старые
     // значения один раз и обнуляем процент, чтобы миграция была безопасна к повтору.

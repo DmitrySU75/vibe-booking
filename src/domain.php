@@ -1716,9 +1716,10 @@ function booking_guests_set(int $bookingId, array $guests): void
         } else {
             continue;
         }
-        $last = mb_substr(trim((string)($row['last_name'] ?? '')), 0, 80);
-        $first = mb_substr(trim((string)($row['first_name'] ?? '')), 0, 80);
-        $middle = mb_substr(trim((string)($row['middle_name'] ?? '')), 0, 80);
+        // ФИО не обрезаем: в поля пишут по нескольку слов.
+        $last = mb_substr(trim((string)($row['last_name'] ?? '')), 0, 255);
+        $first = mb_substr(trim((string)($row['first_name'] ?? '')), 0, 255);
+        $middle = mb_substr(trim((string)($row['middle_name'] ?? '')), 0, 255);
         $name = trim((string)($row['name'] ?? ''));
         if ($name === '') {
             $name = trim($last . ' ' . $first . ' ' . $middle);
@@ -1730,7 +1731,7 @@ function booking_guests_set(int $bookingId, array $guests): void
         $issue = valid_date($row['doc_issue_date'] ?? null);
         $ins->execute([
             $bookingId,
-            mb_substr($name, 0, 160),
+            mb_substr($name, 0, 255),
             $last,
             $first,
             $middle,
@@ -2194,9 +2195,9 @@ function guest_get(int $id): ?array
 function guest_save(?int $id, array $data): int
 {
     $fields = [
-        'last_name'   => mb_substr(trim((string)($data['last_name'] ?? '')), 0, 80),
-        'first_name'  => mb_substr(trim((string)($data['first_name'] ?? '')), 0, 80),
-        'middle_name' => mb_substr(trim((string)($data['middle_name'] ?? '')), 0, 80),
+            'last_name'   => mb_substr(trim((string)($data['last_name'] ?? '')), 0, 255),
+            'first_name'  => mb_substr(trim((string)($data['first_name'] ?? '')), 0, 255),
+            'middle_name' => mb_substr(trim((string)($data['middle_name'] ?? '')), 0, 255),
         'phone'       => mb_substr(preg_replace('/[^\d\+\-\(\) ]/', '', (string)($data['phone'] ?? '')) ?? '', 0, 32),
         'email'       => mb_substr(trim((string)($data['email'] ?? '')), 0, 120),
         'country'     => mb_substr(trim((string)($data['country'] ?? '')), 0, 80),
