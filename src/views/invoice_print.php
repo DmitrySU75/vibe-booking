@@ -168,7 +168,7 @@ $total = (float)$invoice['amount'];
     <?php if ($b): ?>
         <p>
             <b>Основание:</b>
-            бронь <?= e((string)$b['code']) ?> от <?= e(dd((string)$b['created_at'])) ?>
+            бронь <?= e((string)$b['code']) ?>
             <?= $period !== '' ? ', заезд ' . e($period) : '' ?>
             <?= !empty($b['room_name']) ? ', ' . e((string)$b['room_name']) : '' ?>
         </p>
