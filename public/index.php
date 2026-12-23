@@ -36,6 +36,7 @@ require __DIR__ . '/../src/scope.php';
 require __DIR__ . '/../src/audit.php';
 require __DIR__ . '/../src/companies.php';
 require __DIR__ . '/../src/services.php';
+require __DIR__ . '/../src/invoices.php';
 require __DIR__ . '/../src/amenities.php';
 require __DIR__ . '/../src/settings.php';
 require __DIR__ . '/../src/dump.php';
