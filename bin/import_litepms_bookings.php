@@ -238,9 +238,17 @@ foreach ($collected as $row) {
         $stmt->execute([$extType]);
         $typeId = (int)$stmt->fetchColumn();
         if ($typeId > 0) {
-            $stmt = db()->prepare('SELECT id FROM rooms WHERE room_type_id = ? ORDER BY id LIMIT 1');
+            // В одной категории несколько физических номеров: берём свободный
+            // на эти даты, иначе исторические брони накладываются друг на друга.
+            $stmt = db()->prepare("SELECT id FROM rooms WHERE room_type_id = ? AND status = 'ACTIVE' ORDER BY id");
             $stmt->execute([$typeId]);
-            $roomId = (int)$stmt->fetchColumn();
+            $candidates = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+            foreach ($candidates as $candidateId) {
+                if (room_is_free($candidateId, $dateIn, $dateOut)) {
+                    $roomId = $candidateId;
+                    break;
+                }
+            }
         }
     }
     if ($roomId > 0) {
