@@ -74,6 +74,15 @@ $total = (float)$invoice['amount'];
         .bank .line { display: flex; gap: 10px; }
         .bank .line b { min-width: 62px; }
         .bank .name { font-weight: 700; margin-top: 4px; }
+        .bank-warn {
+            border: 1px solid #c00;
+            background: #fff3f3;
+            color: #a00;
+            padding: 6px 10px;
+            margin-bottom: 6px;
+            font-size: 10.5pt;
+            font-family: Arial, sans-serif;
+        }
         .title { display: flex; justify-content: space-between; align-items: baseline; margin: 14px 0 2px; }
         .title h1 { font-size: 17pt; margin: 0; }
         .title .date { font-size: 12pt; }
@@ -110,6 +119,12 @@ $total = (float)$invoice['amount'];
 </div>
 
 <div class="bank">
+    <?php if ((string)$org['name'] === '' || (string)$org['account'] === '' || (string)$org['bik'] === ''): ?>
+        <div class="bank-warn">
+            Реквизиты получателя не заполнены. Счёт нельзя оплатить по банку.
+            Заполните: Настройки → «Реквизиты организации».
+        </div>
+    <?php endif; ?>
     <?php if ((string)$org['bank'] !== ''): ?>
         <div class="line"><b>Банк</b><span><?= e((string)$org['bank']) ?></span></div>
     <?php endif; ?>
@@ -150,6 +165,14 @@ $total = (float)$invoice['amount'];
         <?php if ((string)$invoice['payer_kpp'] !== ''): ?>, КПП <?= e((string)$invoice['payer_kpp']) ?><?php endif; ?>
         <?php if ((string)$invoice['payer_address'] !== ''): ?>, <?= e((string)$invoice['payer_address']) ?><?php endif; ?>
     </p>
+    <?php if ($b): ?>
+        <p>
+            <b>Основание:</b>
+            бронь <?= e((string)$b['code']) ?> от <?= e(dd((string)$b['created_at'])) ?>
+            <?= $period !== '' ? ', заезд ' . e($period) : '' ?>
+            <?= !empty($b['room_name']) ? ', ' . e((string)$b['room_name']) : '' ?>
+        </p>
+    <?php endif; ?>
 </div>
 
 <table class="items">
@@ -186,8 +209,8 @@ $total = (float)$invoice['amount'];
         <td class="value"><?= e(money2($total)) ?></td>
     </tr>
     <tr>
-        <td class="label"><?= $taxAmount > 0 ? 'В том числе НДС:' : 'Без налога (НДС):' ?></td>
-        <td class="value"><?= $taxAmount > 0 ? e(money2($taxAmount)) : '—' ?></td>
+        <td class="label"><?= $taxAmount > 0 ? 'В том числе НДС:' : 'Без НДС:' ?></td>
+        <td class="value"><?= $taxAmount > 0 ? e(money2($taxAmount)) : 'без налога' ?></td>
     </tr>
     <tr>
         <td class="label"><b>Всего к оплате:</b></td>
