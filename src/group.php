@@ -700,6 +700,82 @@ function group_cancel(int $groupId, string $reason, string $user): array
 }
 
 /**
+ * Главный контакт группы — самый частый непустой гость среди позиций.
+ * При равенстве побеждает тот, кто встретился раньше.
+ */
+function group_guest_candidate(array $rows): ?int
+{
+    $counts = [];
+    $order = [];
+    foreach ($rows as $row) {
+        $guestId = (int)($row['guest_id'] ?? 0);
+        if ($guestId <= 0) {
+            continue;
+        }
+        if (!isset($counts[$guestId])) {
+            $counts[$guestId] = 0;
+            $order[] = $guestId;
+        }
+        $counts[$guestId]++;
+    }
+    if (!$counts) {
+        return null;
+    }
+    $best = null;
+    $bestCount = 0;
+    foreach ($order as $guestId) {
+        if ($counts[$guestId] > $bestCount) {
+            $best = $guestId;
+            $bestCount = $counts[$guestId];
+        }
+    }
+    return $best;
+}
+
+/**
+ * Проставляет группе главного гостя и наследует его позициям без гостя.
+ * $apply = false — только посчитать изменения.
+ */
+function group_fill_guest(int $groupId, bool $apply = true): array
+{
+    $group = group_get($groupId);
+    if (!$group) {
+        return ['guest_id' => null, 'changed' => 0, 'error' => 'Заявка не найдена.'];
+    }
+    $stmt = db()->prepare("SELECT id, guest_id FROM bookings WHERE group_id = ? AND status <> 'CANCELLED'");
+    $stmt->execute([$groupId]);
+    $rows = $stmt->fetchAll();
+
+    $guestId = (int)($group['guest_id'] ?? 0);
+    if ($guestId <= 0) {
+        $guestId = (int)(group_guest_candidate($rows) ?? 0);
+    }
+    $changed = 0;
+    if ($guestId > 0) {
+        if ((int)($group['guest_id'] ?? 0) !== $guestId) {
+            if ($apply) {
+                db()->prepare('UPDATE booking_groups SET guest_id = ?, updated_at = NOW() WHERE id = ?')
+                    ->execute([$guestId, $groupId]);
+            }
+            $changed++;
+        }
+        foreach ($rows as $row) {
+            if ((int)$row['guest_id'] <= 0) {
+                if ($apply) {
+                    db()->prepare('UPDATE bookings SET guest_id = ?, updated_at = NOW() WHERE id = ?')
+                        ->execute([$guestId, (int)$row['id']]);
+                }
+                $changed++;
+            }
+        }
+    }
+    return [
+        'guest_id' => $guestId > 0 ? $guestId : null,
+        'changed'  => $changed,
+    ];
+}
+
+/**
  * Добавление позиции в существующую группу: проверка + создание одной брони.
  */
 function group_add_item(int $groupId, array $rawItem, string $user): array
@@ -711,7 +787,17 @@ function group_add_item(int $groupId, array $rawItem, string $user): array
     if (in_array((string)$group['status'], ['CANCELLED', 'CLOSED'], true)) {
         return ['ok' => false, 'error' => 'Заявка закрыта — позиции не добавляются.'];
     }
-    $rawItem['guest_id'] = $group['guest_id'];
+    // Позиция наследует главного гостя группы; если у группы его нет —
+    // берём контакт, с которым бронируют, и записываем его главным.
+    $itemGuestId = !empty($rawItem['guest_id'])
+        ? (int)$rawItem['guest_id']
+        : (int)($group['guest_id'] ?? 0);
+    if ($itemGuestId > 0 && (int)($group['guest_id'] ?? 0) <= 0) {
+        db()->prepare('UPDATE booking_groups SET guest_id = ?, updated_at = NOW() WHERE id = ?')
+            ->execute([$itemGuestId, $groupId]);
+        $group['guest_id'] = $itemGuestId;
+    }
+    $rawItem['guest_id'] = $itemGuestId > 0 ? $itemGuestId : null;
     $item = group_item_normalize($rawItem);
     if ($item === null) {
         return ['ok' => false, 'error' => 'Проверьте даты и время позиции.'];
@@ -728,7 +814,7 @@ function group_add_item(int $groupId, array $rawItem, string $user): array
         'kind'       => $item['kind'],
         'time_from'  => $item['time_from'],
         'time_to'    => $item['time_to'],
-        'guest_id'   => $group['guest_id'],
+        'guest_id'   => $itemGuestId > 0 ? $itemGuestId : null,
         'adults'     => $group['adults'],
         'children'   => $group['children'],
         'status'     => 'CONFIRMED',

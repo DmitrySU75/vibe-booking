@@ -150,13 +150,25 @@ function page_group(int $groupId): void
     if (!group_in_scope($groupId)) {
         deny_scope('Заявка относится к другой локации.');
     }
+    // Гость группы мог не сохраниться (старые заявки, импорт): показываем
+    // контакт из позиций, чтобы главный клиент не терялся в карточке.
+    $guest = !empty($group['guest_id']) ? guest_get((int)$group['guest_id']) : null;
+    if (!$guest) {
+        $stmt = db()->prepare('SELECT guest_id FROM bookings
+            WHERE group_id = ? AND guest_id IS NOT NULL AND guest_id > 0 ORDER BY id LIMIT 1');
+        $stmt->execute([$groupId]);
+        $fallbackGuestId = (int)$stmt->fetchColumn();
+        if ($fallbackGuestId > 0) {
+            $guest = guest_get($fallbackGuestId);
+        }
+    }
     view('group', [
         'title'  => 'Заявка ' . $group['code'],
         'active' => 'bookings',
         'group'  => $group,
         'items'  => group_items($groupId),
         'rooms'  => rooms_in_scope(rooms_all(true)),
-        'guest'  => !empty($group['guest_id']) ? guest_get((int)$group['guest_id']) : null,
+        'guest'  => $guest,
     ]);
 }
 

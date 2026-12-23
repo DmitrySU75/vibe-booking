@@ -53,7 +53,7 @@ if (!$rows) {
     exit(0);
 }
 
-$itemsStmt = $pdo->prepare("SELECT id, code, adults, children, total, status
+$itemsStmt = $pdo->prepare("SELECT id, code, guest_id, adults, children, total, status
     FROM bookings
     WHERE object_id = ? AND date_in = ? AND date_out = ? AND status <> 'CANCELLED'
       AND (group_id IS NULL OR group_id = 0)
@@ -103,14 +103,16 @@ foreach ($rows as $cluster) {
     }
 
     $code = group_code();
+    $guestId = group_guest_candidate($items);
     $pdo->beginTransaction();
     try {
         $pdo->prepare('INSERT INTO booking_groups
-            (code, location_id, date_in, date_out, kind, adults, children, status, total,
+            (code, guest_id, location_id, date_in, date_out, kind, adults, children, status, total,
              discount_pct, source, comment, created_by, created_at)
-            VALUES (?,?,?,?,?,?,?,?,0,0,?,?,?,NOW())')
+            VALUES (?,?,?,?,?,?,?,?,?,0,0,?,?,?,NOW())')
             ->execute([
                 $code,
+                $guestId,
                 $locationId,
                 $cluster['date_in'],
                 $cluster['date_out'],
@@ -123,9 +125,10 @@ foreach ($rows as $cluster) {
                 'litepms-import',
             ]);
         $groupId = (int)$pdo->lastInsertId();
-        $bind = $pdo->prepare('UPDATE bookings SET group_id = ?, group_code = ? WHERE id = ?');
+        $bind = $pdo->prepare('UPDATE bookings SET group_id = ?, group_code = ?,
+            guest_id = COALESCE(guest_id, ?) WHERE id = ?');
         foreach ($items as $item) {
-            $bind->execute([$groupId, $code, (int)$item['id']]);
+            $bind->execute([$groupId, $code, $guestId, (int)$item['id']]);
         }
         $pdo->commit();
     } catch (Throwable $e) {
