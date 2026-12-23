@@ -262,6 +262,9 @@ foreach ($collected as $row) {
         'date_out' => $dateOut,
         'room_id' => $roomId,
         'guest' => $pick($row, ['guest_name', 'fio', 'name', 'client_name', 'customer']),
+        // В LitePMS фамилия и имя лежат раздельно — берём их как есть.
+        'surname' => $pick($row, ['client_surname', 'surname', 'last_name']),
+        'first_name' => $pick($row, ['client_name', 'first_name']),
         'phone' => $pick($row, ['phone', 'guest_phone', 'client_phone', 'tel']),
         'email' => $pick($row, ['email', 'guest_email', 'client_email']),
         'sum' => (float)$pick($row, ['sum', 'total', 'price', 'amount', 'cost'], '0'),
@@ -413,9 +416,17 @@ foreach ($ready as $item) {
     $guestId = null;
     if ($item['guest'] !== '' || $item['phone'] !== '') {
         $parts = preg_split('/\s+/u', trim($item['guest'])) ?: [];
+        $lastName = trim((string)($item['surname'] ?? ''));
+        $firstName = trim((string)($item['first_name'] ?? ''));
+        if ($lastName === '') {
+            $lastName = $parts[0] ?? trim((string)$item['guest']);
+        }
+        if ($firstName === '') {
+            $firstName = $parts[1] ?? '';
+        }
         $guestId = guest_save(null, [
-            'last_name' => $parts[0] ?? $item['guest'],
-            'first_name' => $parts[1] ?? '',
+            'last_name' => $lastName,
+            'first_name' => $firstName,
             'phone' => $item['phone'],
             'email' => $item['email'],
             'note' => 'Импорт из LitePMS',
