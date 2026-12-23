@@ -2198,6 +2198,10 @@ function guest_get(int $id): ?array
  */
 function phone_digits(string $raw): string
 {
+    // В поле иногда вписано два номера подряд — берём первый.
+    if (preg_match('/(?:\+?7|8)?[\s\-\(\)]*\d{3}[\s\-\(\)]*\d{3}[\s\-\(\)]*\d{2}[\s\-\(\)]*\d{2}/', $raw, $m)) {
+        $raw = $m[0];
+    }
     $digits = (string)preg_replace('/\D+/', '', $raw);
     if ($digits === '') {
         return '';
@@ -2207,6 +2211,13 @@ function phone_digits(string $raw): string
     }
     if (strlen($digits) === 10) {
         return $digits;
+    }
+    // Лишние цифры вокруг номера: мобильный всегда начинается с 9.
+    if (strlen($digits) > 11) {
+        $tail = substr($digits, -10);
+        if ($tail[0] === '9') {
+            return $tail;
+        }
     }
     return '';
 }

@@ -74,6 +74,16 @@ foreach ($mergeGroups as $key => $ids) {
     $shown++;
 }
 
+// Карточки без имени и без телефона — мусор от импорта. Удаляем только те,
+// на которые не ссылается ни одна бронь и ни одна группа.
+$emptyStmt = $pdo->query("SELECT g.id FROM guests g
+    WHERE TRIM(g.last_name) = '' AND TRIM(g.first_name) = ''
+      AND TRIM(g.phone) = '' AND TRIM(g.email) = ''
+      AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.guest_id = g.id)
+      AND NOT EXISTS (SELECT 1 FROM booking_groups bg WHERE bg.guest_id = g.id)");
+$emptyIds = array_map('intval', $emptyStmt->fetchAll(PDO::FETCH_COLUMN, 0));
+echo 'пустых карточек без броней: ', count($emptyIds), "\n";
+
 if (!$apply) {
     echo "\nДля записи запустите: php bin/guests_dedupe.php --apply\n";
     exit(0);
@@ -104,6 +114,12 @@ foreach ($mergeGroups as $ids) {
 echo 'перенесено броней: ', $movedBookings, "\n";
 echo 'перенесено групп: ', $movedGroups, "\n";
 echo 'удалено карточек гостей: ', $deleted, "\n";
+
+if ($emptyIds) {
+    $in = implode(',', $emptyIds);
+    $removedEmpty = (int)$pdo->exec("DELETE FROM guests WHERE id IN ($in)");
+    echo 'удалено пустых карточек: ', $removedEmpty, "\n";
+}
 
 $after = (int)$pdo->query('SELECT COUNT(*) FROM guests')->fetchColumn();
 echo 'гостей осталось: ', $after, "\n";
