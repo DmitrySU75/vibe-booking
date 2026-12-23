@@ -785,7 +785,7 @@ function group_display_name(array $group): string
     return $name !== '' ? $name : (string)($group['code'] ?? '');
 }
 
-/** Имя клиента по группе: бронирующий из первой брони, иначе анкета гостя. */
+/** Имя клиента по группе: фамилия и имя бронирующего, иначе анкета гостя. */
 function group_name_from_bookings(int $groupId): string
 {
     $stmt = db()->prepare('SELECT g.last_name, g.first_name, g.middle_name
@@ -797,7 +797,8 @@ function group_name_from_bookings(int $groupId): string
     $stmt->execute([$groupId]);
     $row = $stmt->fetch();
     if ($row) {
-        $name = trim(($row['last_name'] ?? '') . ' ' . ($row['first_name'] ?? '') . ' ' . ($row['middle_name'] ?? ''));
+        // Название группы — только фамилия и имя, отчество не выводим.
+        $name = trim(($row['last_name'] ?? '') . ' ' . ($row['first_name'] ?? ''));
         if ($name !== '') {
             return $name;
         }
