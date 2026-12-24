@@ -36,6 +36,8 @@ require __DIR__ . '/../src/scope.php';
 require __DIR__ . '/../src/audit.php';
 require __DIR__ . '/../src/companies.php';
 require __DIR__ . '/../src/services.php';
+require __DIR__ . '/../src/pagination.php';
+require __DIR__ . '/../src/xlsx.php';
 require __DIR__ . '/../src/amenities.php';
 require __DIR__ . '/../src/settings.php';
 require __DIR__ . '/../src/dump.php';
@@ -142,6 +144,7 @@ require __DIR__ . '/../src/routes/staff_admin.php';
 require __DIR__ . '/../src/routes/structure.php';
 require __DIR__ . '/../src/routes/companies.php';
 require __DIR__ . '/../src/routes/services.php';
+require __DIR__ . '/../src/routes/export.php';
 require __DIR__ . '/../src/routes/settings_scope.php';
 require __DIR__ . '/../src/routes/settings_dev.php';
 require __DIR__ . '/../src/routes/api.php';
@@ -406,6 +409,18 @@ function dispatch(string $method, string $path): void
         require_perm('payment.edit');
         csrf_check();
         action_booking_pay_link((int)$m[1]);
+        return;
+    }
+    if ($path === '/export/guests.xlsx' && $method === 'GET') {
+        export_guests();
+        return;
+    }
+    if ($path === '/export/bookings.xlsx' && $method === 'GET') {
+        export_bookings();
+        return;
+    }
+    if ($path === '/export/rooms.xlsx' && $method === 'GET') {
+        export_rooms();
         return;
     }
     if ($path === '/guests' && $method === 'GET') {

@@ -199,7 +199,13 @@ $sortTh = static function (string $label, string $key, string $prefix, string $c
 
 <div class="stack">
     <section class="card">
-        <h2>Номера</h2>
+        <div class="list-actions" style="justify-content:space-between">
+            <h2 style="margin:0">Номера</h2>
+            <?php $roomsExportQuery = http_build_query(array_filter([
+                'location' => (int)($locationSel ?? 0) ?: '',
+            ], static fn($v): bool => $v !== '' && $v !== null)); ?>
+            <a class="btn btn-sm" href="/export/rooms.xlsx<?= $roomsExportQuery !== '' ? '?' . e($roomsExportQuery) : '' ?>">Выгрузить в Excel</a>
+        </div>
         <table class="tbl">
             <thead><tr>
                 <?php $sortTh('№', 'num', 'r', $roomSort ?? '', $roomDir ?? 'asc', $locQuery); ?>
@@ -304,6 +310,11 @@ $sortTh = static function (string $label, string $key, string $prefix, string $c
             <?php endforeach; ?>
             </tbody>
         </table>
+        <?= pagination_html($pager ?? pagination_state(0, 1, 50), [
+            'location' => $locationSel ?? '',
+            'rsort' => q('rsort'),
+            'rdir' => q('rdir'),
+        ]) ?>
     </section>
 
     <?php if (can('rooms.edit')): ?>

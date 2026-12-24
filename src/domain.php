@@ -1942,8 +1942,9 @@ function booking_period_range(string $period, ?string $today = null): ?array
     }
 }
 
-function bookings_search(array $filters, int $limit = 200): array
+function bookings_search(array $filters, int $limit = 200, int $offset = 0): array
 {
+    [$where, $params] = bookings_where($filters);
     $sql = 'SELECT b.*, r.name AS room_name, t.name AS type_name, g.last_name, g.first_name, g.phone,
             bg.name AS group_name
         FROM bookings b
@@ -1951,7 +1952,67 @@ function bookings_search(array $filters, int $limit = 200): array
         JOIN room_types t ON t.id = b.room_type_id
         LEFT JOIN guests g ON g.id = b.guest_id
         LEFT JOIN booking_groups bg ON bg.id = b.group_id
-        WHERE 1 = 1';
+        WHERE 1 = 1' . $where;
+
+    $sortMap = [
+        'code'     => 'b.code',
+        'guest'    => 'g.last_name',
+        'room'     => 'r.name',
+        'date_in'  => 'b.date_in',
+        'date_out' => 'b.date_out',
+        'total'    => 'b.total',
+        'status'   => 'b.status',
+        'created'  => 'b.created_at',
+    ];
+    $sortKey = (string)($filters['sort'] ?? '');
+    $sort = $sortMap[$sortKey] ?? 'b.date_in';
+    $dir = ((string)($filters['dir'] ?? '')) === 'asc' ? 'ASC' : 'DESC';
+    $sql .= ' ORDER BY ' . $sort . ' ' . $dir . ', b.id DESC LIMIT '
+        . max(1, min(1000, $limit)) . ' OFFSET ' . max(0, $offset);
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll();
+}
+
+/**
+ * Сколько броней попадает под тот же фильтр.
+ */
+function bookings_count(array $filters): int
+{
+    [$where, $params] = bookings_where($filters);
+    $sql = 'SELECT COUNT(*) FROM bookings b
+        JOIN rooms r ON r.id = b.room_id
+        JOIN room_types t ON t.id = b.room_type_id
+        LEFT JOIN guests g ON g.id = b.guest_id
+        WHERE 1 = 1' . $where;
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    return (int)$stmt->fetchColumn();
+}
+
+/**
+ * Сумма по всем броням фильтра (без отменённых) — не только по странице.
+ */
+function bookings_sum(array $filters): float
+{
+    [$where, $params] = bookings_where($filters);
+    $sql = "SELECT COALESCE(SUM(b.total), 0) FROM bookings b
+        JOIN rooms r ON r.id = b.room_id
+        JOIN room_types t ON t.id = b.room_type_id
+        LEFT JOIN guests g ON g.id = b.guest_id
+        WHERE b.status <> 'CANCELLED'" . $where;
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+    return (float)$stmt->fetchColumn();
+}
+
+/**
+ * Условие фильтра броней: даты, статус, поиск, направление, локация, права.
+ * @return array{0:string, 1:array<int,mixed>}
+ */
+function bookings_where(array $filters): array
+{
+    $sql = '';
     $params = [];
 
     // Тип события: заезд, выезд или проживание в периоде.
@@ -2027,35 +2088,45 @@ function bookings_search(array $filters, int $limit = 200): array
         }
     }
 
-    $sortMap = [
-        'code'     => 'b.code',
-        'guest'    => 'g.last_name',
-        'room'     => 'r.name',
-        'date_in'  => 'b.date_in',
-        'date_out' => 'b.date_out',
-        'total'    => 'b.total',
-        'status'   => 'b.status',
-        'created'  => 'b.created_at',
-    ];
-    $sortKey = (string)($filters['sort'] ?? '');
-    $sort = $sortMap[$sortKey] ?? 'b.date_in';
-    $dir = ((string)($filters['dir'] ?? '')) === 'asc' ? 'ASC' : 'DESC';
-    $sql .= ' ORDER BY ' . $sort . ' ' . $dir . ', b.id DESC LIMIT ' . max(1, min(500, $limit));
+    return [$sql, $params];
+}
+
+/* ---------- Гости ---------- */
+
+function guests_search(string $q = '', int $limit = 100, ?int $locationId = null, int $offset = 0): array
+{
+    [$scope, $params] = guests_scope($q, $locationId);
+    $limit = max(1, min(1000, $limit));
+    $offset = max(0, $offset);
+    $sql = 'SELECT * FROM guests g WHERE 1=1' . $scope . ' ORDER BY id DESC LIMIT ' . $limit . ' OFFSET ' . $offset;
     $stmt = db()->prepare($sql);
     $stmt->execute($params);
     return $stmt->fetchAll();
 }
 
-/* ---------- Гости ---------- */
+/**
+ * Сколько гостей попадает под поиск и фильтр локации.
+ */
+function guests_count(string $q = '', ?int $locationId = null): int
+{
+    [$scope, $params] = guests_scope($q, $locationId);
+    $stmt = db()->prepare('SELECT COUNT(*) FROM guests g WHERE 1=1' . $scope);
+    $stmt->execute($params);
+    return (int)$stmt->fetchColumn();
+}
 
-function guests_search(string $q = '', int $limit = 100, ?int $locationId = null): array
+/**
+ * Условие видимости гостей: поиск, локация, права сотрудника.
+ * @return array{0:string, 1:array<int,string>}
+ */
+function guests_scope(string $q, ?int $locationId): array
 {
     $scope = '';
+    $params = [];
     if ($locationId !== null) {
         $scope = ' AND EXISTS (SELECT 1 FROM bookings b JOIN rooms r ON r.id = b.room_id
             JOIN directions d ON d.id = r.direction_id WHERE b.guest_id = g.id AND d.location_id = ' . (int)$locationId . ')';
     }
-    // Гость виден, если у него есть бронь в доступной сотруднику локации.
     if (function_exists('user_direction_ids')) {
         $allowed = user_direction_ids();
         if ($allowed !== null) {
@@ -2064,16 +2135,12 @@ function guests_search(string $q = '', int $limit = 100, ?int $locationId = null
                 WHERE b2.guest_id = g.id AND r2.direction_id IN (' . $ids . '))';
         }
     }
-    if ($q === '') {
-        $stmt = db()->prepare('SELECT * FROM guests g WHERE 1=1' . $scope . ' ORDER BY id DESC LIMIT ' . max(1, min(300, $limit)));
-        $stmt->execute();
-        return $stmt->fetchAll();
+    if ($q !== '') {
+        $like = '%' . $q . '%';
+        $scope .= ' AND (g.last_name LIKE ? OR g.first_name LIKE ? OR g.phone LIKE ? OR g.email LIKE ?)';
+        $params = [$like, $like, $like, $like];
     }
-    $like = '%' . $q . '%';
-    $stmt = db()->prepare('SELECT * FROM guests g WHERE (last_name LIKE ? OR first_name LIKE ? OR phone LIKE ? OR email LIKE ?)' . $scope . '
-        ORDER BY id DESC LIMIT ' . max(1, min(300, $limit)));
-    $stmt->execute([$like, $like, $like, $like]);
-    return $stmt->fetchAll();
+    return [$scope, $params];
 }
 
 /**

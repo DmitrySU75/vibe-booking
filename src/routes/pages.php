@@ -285,17 +285,16 @@ function page_bookings(): void
         'dir' => q('dir') === 'asc' ? 'asc' : 'desc',
         'scope' => scope_directions(q_int('direction', 0) > 0 ? q_int('direction') : null),
     ];
-    $list = bookings_search($filters, 300);
-    $sum = 0.0;
-    foreach ($list as $b) {
-        if ($b['status'] !== 'CANCELLED') {
-            $sum += (float)$b['total'];
-        }
-    }
+    $params = pagination_params();
+    $total = bookings_count($filters);
+    $pager = pagination_state($total, $params['page'], $params['per']);
+    $list = bookings_search($filters, $pager['per'], $pager['offset']);
+    $sum = bookings_sum($filters);
     view('bookings', [
         'list' => $list,
         'filters' => $filters,
         'sum' => $sum,
+        'pager' => $pager,
         'locations' => locations_available(),
         'directions' => directions_available($filters['location']),
     ]);
@@ -462,13 +461,17 @@ function page_guests(): void
 {
     $search = q('q');
     $locationSel = q_int('location', 0) > 0 ? q_int('location') : null;
-    $list = guests_search($search, 200, $locationSel);
+    $params = pagination_params();
+    $total = guests_count($search, $locationSel);
+    $pager = pagination_state($total, $params['page'], $params['per']);
+    $list = guests_search($search, $pager['per'], $locationSel, $pager['offset']);
     view('guests', [
         'list' => $list,
         'stats' => guest_booking_stats(array_column($list, 'id')),
         'search' => $search,
         'locations' => locations_available(),
         'locationSel' => $locationSel,
+        'pager' => $pager,
     ]);
 }
 
@@ -550,6 +553,11 @@ function page_rooms(): void
         'floor'  => 'floor',
         'status' => 'status',
     ]);
+    // Постраничный вывод: счётчики категорий считаются по всем номерам,
+    // сама таблица показывает выбранный размер страницы.
+    $roomsParams = pagination_params();
+    $roomsPager = pagination_state(count($rooms), $roomsParams['page'], $roomsParams['per']);
+    $rooms = array_slice($rooms, $roomsPager['offset'], $roomsPager['per']);
 
     $rules = db()->query('SELECT hr.*, r.name AS room_name, t.name AS type_name
         FROM hourly_rules hr
@@ -571,6 +579,7 @@ function page_rooms(): void
         'locationSel' => $locationSel,
         'types' => $types,
         'rooms' => $rooms,
+        'pager' => $roomsPager,
         'counts' => $counts,
         'rules' => $rules,
         'services' => services_all(true),

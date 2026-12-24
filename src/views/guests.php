@@ -2,7 +2,20 @@
 <header class="topbar">
     <div>
         <h1>Гости</h1>
-        <p class="muted"><?= count($list) ?> записей в базе</p>
+        <p class="muted">
+            <?php if (!empty($pager)): ?>
+                Показано <?= (int)$pager['from'] ?>–<?= (int)$pager['to'] ?> из <?= (int)$pager['total'] ?>
+            <?php else: ?>
+                <?= count($list) ?> записей в базе
+            <?php endif; ?>
+        </p>
+    </div>
+    <div class="topbar-actions">
+        <?php $exportQuery = http_build_query(array_filter([
+            'q' => (string)($search ?? ''),
+            'location' => (int)($locationSel ?? 0) ?: '',
+        ], static fn($v): bool => $v !== '' && $v !== null)); ?>
+        <a class="btn btn-ghost" href="/export/guests.xlsx<?= $exportQuery !== '' ? '?' . e($exportQuery) : '' ?>">Выгрузить в Excel</a>
     </div>
 </header>
 
@@ -17,6 +30,7 @@
     </label>
     <label class="grow">Поиск <input name="q" value="<?= e($search) ?>" placeholder="фамилия, телефон, e-mail"></label>
     <button class="btn" type="submit">Найти</button>
+    <input type="hidden" name="per" value="<?= (int)($pager['per'] ?? 50) ?>">
 </form>
 
 <div class="card">
@@ -39,5 +53,6 @@
         <?php endforeach; ?>
         </tbody>
     </table>
+    <?= pagination_html($pager ?? pagination_state(0, 1, 50), ['q' => $search ?? '', 'location' => $locationSel ?? '']) ?>
 <?php endif; ?>
 </div>

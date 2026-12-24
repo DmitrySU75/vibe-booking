@@ -2,10 +2,23 @@
 <header class="topbar">
     <div>
         <h1>Брони</h1>
-        <p class="muted"><?= count($list) ?> записей · сумма <?= e(money($sum)) ?></p>
+        <p class="muted">
+            <?php if (!empty($pager)): ?>
+                Показано <?= (int)$pager['from'] ?>–<?= (int)$pager['to'] ?> из <?= (int)$pager['total'] ?>
+            <?php else: ?>
+                <?= count($list) ?> записей
+            <?php endif; ?>
+            · сумма <?= e(money($sum)) ?>
+        </p>
     </div>
     <div class="row">
         <button class="btn btn-sm" type="button" data-print>Печать</button>
+        <?php
+        $exportQuery = $_GET;
+        unset($exportQuery['page'], $exportQuery['per'], $exportQuery['_token']);
+        $exportQuery = http_build_query(array_filter($exportQuery, static fn($v): bool => $v !== '' && $v !== null));
+        ?>
+        <a class="btn btn-sm" href="/export/bookings.xlsx<?= $exportQuery !== '' ? '?' . e($exportQuery) : '' ?>">Выгрузить в Excel</a>
         <?php if (can('booking.create')): ?>
             <a class="btn" href="/booking/new">Новая бронь</a>
         <?php endif; ?>
@@ -173,5 +186,9 @@ foreach (['location', 'direction', 'event', 'status', 'q'] as $key) {
         <?php endforeach; ?>
         </tbody>
     </table>
+    <?= pagination_html($pager ?? pagination_state(0, 1, 50), array_intersect_key(
+        array_filter($_GET, static fn($v): bool => $v !== '' && $v !== null),
+        array_flip(['location', 'direction', 'event', 'status', 'q', 'from', 'to', 'period'])
+    )) ?>
 <?php endif; ?>
 </div>
