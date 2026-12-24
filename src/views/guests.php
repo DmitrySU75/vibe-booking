@@ -45,7 +45,9 @@
             <?php $st = ($stats ?? [])[(int)$g['id']] ?? ['stays' => 0, 'paid' => 0.0]; ?>
             <tr class="rowlink" data-href="/guest/<?= (int)$g['id'] ?>">
                 <td class="center"><input type="checkbox" name="ids[]" value="<?= (int)$g['id'] ?>"></td>
-                <td><b><?= e(trim($g['last_name'] . ' ' . $g['first_name'] . ' ' . $g['middle_name'])) ?: 'Без имени' ?></b></td>
+                <td>
+                    <a class="link" href="/guest/<?= (int)$g['id'] ?>"><b><?= e(trim($g['last_name'] . ' ' . $g['first_name'] . ' ' . $g['middle_name'])) ?: 'Без имени' ?></b></a>
+                </td>
                 <td class="mono"><?= e($g['phone']) ?></td>
                 <td><?= e($g['email']) ?></td>
                 <td class="num"><b><?= (int)$st['stays'] ?></b></td>
