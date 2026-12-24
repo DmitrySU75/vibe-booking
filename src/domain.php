@@ -2116,6 +2116,101 @@ function guests_count(string $q = '', ?int $locationId = null): int
 }
 
 /**
+ * Ручное объединение клиентов: брони и группы переносятся на основную
+ * карточку, пустые поля основной дополняются, остальные удаляются.
+ * Перед изменением данных обязательно делается полный бэкап.
+ */
+function guest_merge(int $keepId, array $ids, string $user): array
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+    if (count($ids) < 2) {
+        return ['ok' => false, 'error' => 'Для объединения нужно выбрать хотя бы две карточки.'];
+    }
+    if (!in_array($keepId, $ids, true)) {
+        return ['ok' => false, 'error' => 'Основная карточка должна входить в выбранные.'];
+    }
+
+    $guests = [];
+    foreach ($ids as $id) {
+        $guest = guest_get($id);
+        if (!$guest) {
+            return ['ok' => false, 'error' => 'Карточка #' . $id . ' не найдена.'];
+        }
+        $guests[$id] = $guest;
+    }
+    $others = array_values(array_diff($ids, [$keepId]));
+
+    // Бэкап до любых изменений: без него слияние не начинаем.
+    if (!function_exists('backup_create')) {
+        return ['ok' => false, 'error' => 'Модуль резервного копирования не подключён — объединение отменено.'];
+    }
+    $backup = backup_create();
+    if (empty($backup['ok'])) {
+        return [
+            'ok' => false,
+            'error' => 'Не удалось создать резервную копию, объединение отменено: '
+                . (string)($backup['error'] ?? 'неизвестная ошибка'),
+        ];
+    }
+
+    // Пустые поля основной карточки заполняем из остальных.
+    $fields = ['last_name', 'first_name', 'middle_name', 'phone', 'email', 'country', 'note'];
+    $fill = [];
+    foreach ($fields as $field) {
+        if (trim((string)($guests[$keepId][$field] ?? '')) !== '') {
+            continue;
+        }
+        foreach ($others as $id) {
+            $value = trim((string)($guests[$id][$field] ?? ''));
+            if ($value !== '') {
+                $fill[$field] = $value;
+                break;
+            }
+        }
+    }
+
+    $in = implode(',', array_map('intval', $others));
+    $movedBookings = (int)db()->exec("UPDATE bookings SET guest_id = $keepId, updated_at = NOW() WHERE guest_id IN ($in)");
+    $movedGroups = (int)db()->exec("UPDATE booking_groups SET guest_id = $keepId, updated_at = NOW() WHERE guest_id IN ($in)");
+
+    if ($fill) {
+        $set = [];
+        $params = [];
+        foreach ($fill as $field => $value) {
+            $set[] = $field . ' = ?';
+            $params[] = $value;
+        }
+        $params[] = $keepId;
+        db()->prepare('UPDATE guests SET ' . implode(', ', $set) . ', updated_at = NOW() WHERE id = ?')
+            ->execute($params);
+    }
+
+    $removed = (int)db()->exec("DELETE FROM guests WHERE id IN ($in)");
+
+    if (function_exists('audit_log')) {
+        audit_log('guest.merge', 'guest', $keepId, [
+            'kept' => $keepId,
+            'merged' => $others,
+            'moved_bookings' => $movedBookings,
+            'moved_groups' => $movedGroups,
+            'filled' => array_keys($fill),
+            'backup' => (string)($backup['name'] ?? ''),
+        ], $user);
+    }
+
+    return [
+        'ok' => true,
+        'kept' => $keepId,
+        'removed' => $removed,
+        'moved_bookings' => $movedBookings,
+        'moved_groups' => $movedGroups,
+        'filled' => array_keys($fill),
+        'backup' => (string)($backup['name'] ?? ''),
+        'backup_size' => (int)($backup['size'] ?? 0),
+    ];
+}
+
+/**
  * Условие видимости гостей: поиск, локация, права сотрудника.
  * @return array{0:string, 1:array<int,string>}
  */

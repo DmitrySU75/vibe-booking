@@ -37,12 +37,14 @@
 <?php if (!$list): ?>
     <p class="empty">Гостей не найдено.</p>
 <?php else: ?>
+    <form method="get" action="/guests/merge" id="guests-merge">
     <table class="tbl">
-        <thead><tr><th>Гость</th><th>Телефон</th><th>E-mail</th><th class="num">Бронирований</th><th class="num">Оплачено</th><th>Добавлен</th></tr></thead>
+        <thead><tr><th class="pick"><input type="checkbox" data-guest-check-all title="Отметить всех на странице"></th><th>Гость</th><th>Телефон</th><th>E-mail</th><th class="num">Бронирований</th><th class="num">Оплачено</th><th>Добавлен</th></tr></thead>
         <tbody>
         <?php foreach ($list as $g): ?>
             <?php $st = ($stats ?? [])[(int)$g['id']] ?? ['stays' => 0, 'paid' => 0.0]; ?>
             <tr class="rowlink" data-href="/guest/<?= (int)$g['id'] ?>">
+                <td class="center"><input type="checkbox" name="ids[]" value="<?= (int)$g['id'] ?>"></td>
                 <td><b><?= e(trim($g['last_name'] . ' ' . $g['first_name'] . ' ' . $g['middle_name'])) ?: 'Без имени' ?></b></td>
                 <td class="mono"><?= e($g['phone']) ?></td>
                 <td><?= e($g['email']) ?></td>
@@ -53,6 +55,11 @@
         <?php endforeach; ?>
         </tbody>
     </table>
+    <div class="row" style="margin-top:10px">
+        <button class="btn" type="submit">Объединить выбранных</button>
+        <span class="muted small">Отметьте две и более карточки: на следующем экране выберете основную.</span>
+    </div>
+    </form>
     <?= pagination_html($pager ?? pagination_state(0, 1, 50), ['q' => $search ?? '', 'location' => $locationSel ?? '']) ?>
 <?php endif; ?>
 </div>

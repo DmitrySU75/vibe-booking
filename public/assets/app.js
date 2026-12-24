@@ -429,3 +429,30 @@ document.addEventListener('click', function (event) {
         });
     });
 })();
+
+// Список гостей: отметить всех на странице перед объединением
+(function () {
+    'use strict';
+    document.addEventListener('DOMContentLoaded', function () {
+        var all = document.querySelector('[data-guest-check-all]');
+        var form = document.getElementById('guests-merge');
+        if (!all || !form) {
+            return;
+        }
+        function boxes() {
+            return Array.prototype.slice.call(form.querySelectorAll('input[name="ids[]"]'));
+        }
+        all.addEventListener('change', function () {
+            boxes().forEach(function (box) { box.checked = all.checked; });
+        });
+        form.addEventListener('change', function (event) {
+            if (!event.target || event.target.name !== 'ids[]') {
+                return;
+            }
+            var list = boxes();
+            var picked = list.filter(function (box) { return box.checked; }).length;
+            all.checked = picked > 0 && picked === list.length;
+            all.indeterminate = picked > 0 && picked < list.length;
+        });
+    });
+})();

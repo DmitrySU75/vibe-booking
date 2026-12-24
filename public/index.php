@@ -423,6 +423,14 @@ function dispatch(string $method, string $path): void
         export_rooms();
         return;
     }
+    if ($path === '/guests/merge' && $method === 'GET') {
+        page_guests_merge();
+        return;
+    }
+    if ($path === '/guests/merge' && $method === 'POST') {
+        action_guests_merge();
+        return;
+    }
     if ($path === '/guests' && $method === 'GET') {
         require_perm('guest.view');
         page_guests();

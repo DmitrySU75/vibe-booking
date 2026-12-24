@@ -399,6 +399,33 @@ function action_payment_option_delete(): void
     redirect('/settings#payments');
 }
 
+/**
+ * Ручное объединение клиентов: подтверждение с экрана /guests/merge.
+ */
+function action_guests_merge(): void
+{
+    require_perm('booking.edit');
+    csrf_check();
+    $keepId = post_int('keep');
+    $ids = [];
+    foreach (explode(',', (string)post('ids')) as $part) {
+        $id = (int)trim($part);
+        if ($id > 0) {
+            $ids[] = $id;
+        }
+    }
+    $result = guest_merge($keepId, $ids, user_label());
+    if (empty($result['ok'])) {
+        flash('error', (string)($result['error'] ?? 'Не удалось объединить клиентов.'));
+        redirect('/guests/merge?ids=' . implode(',', $ids));
+    }
+    flash('success', 'Клиенты объединены: перенесено броней ' . (int)$result['moved_bookings']
+        . ', групп ' . (int)$result['moved_groups']
+        . ', удалено карточек ' . (int)$result['removed']
+        . '. Бэкап: ' . (string)$result['backup'] . '.');
+    redirect('/guest/' . (int)$result['kept']);
+}
+
 function action_guest_save(): void
 {
     $id = post_int('id');

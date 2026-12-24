@@ -489,6 +489,69 @@ function page_guest(int $id): void
     ]);
 }
 
+/**
+ * Экран подтверждения ручного объединения клиентов.
+ */
+function page_guests_merge(): void
+{
+    require_perm('booking.edit');
+    $ids = [];
+    $rawIds = $_GET['ids'] ?? '';
+    $list = is_array($rawIds) ? $rawIds : explode(',', (string)$rawIds);
+    foreach ($list as $part) {
+        $id = (int)trim((string)$part);
+        if ($id > 0) {
+            $ids[$id] = true;
+        }
+    }
+    $ids = array_keys($ids);
+    if (count($ids) < 2) {
+        flash('error', 'Для объединения отметьте минимум две карточки.');
+        redirect('/guests');
+    }
+    $guests = [];
+    foreach ($ids as $id) {
+        $guest = guest_get($id);
+        if ($guest) {
+            $guests[$id] = $guest;
+        }
+    }
+    if (count($guests) < 2) {
+        flash('error', 'Не удалось найти выбранные карточки.');
+        redirect('/guests');
+    }
+    $stats = [];
+    foreach (array_keys($guests) as $id) {
+        $stats[$id] = [
+            'bookings' => (int)db()->query('SELECT COUNT(*) FROM bookings WHERE guest_id = ' . (int)$id)->fetchColumn(),
+            'groups'   => (int)db()->query('SELECT COUNT(*) FROM booking_groups WHERE guest_id = ' . (int)$id)->fetchColumn(),
+            'paid'     => (float)db()->query("SELECT COALESCE(SUM(p.amount), 0) FROM payments p
+                JOIN bookings b ON b.id = p.booking_id WHERE b.guest_id = " . (int)$id . " AND p.status = 'PAID'")
+                ->fetchColumn(),
+        ];
+    }
+    // По умолчанию основной становится карточка с наибольшим числом броней,
+    // при равенстве — самая ранняя.
+    $keep = (int)array_key_first($guests);
+    foreach ($stats as $id => $stat) {
+        $current = $stats[$keep];
+        if ($stat['bookings'] > $current['bookings']
+            || ($stat['bookings'] === $current['bookings'] && (int)$id < $keep)) {
+            $keep = (int)$id;
+        }
+    }
+    $requested = q_int('keep', 0);
+    if ($requested > 0 && isset($guests[$requested])) {
+        $keep = $requested;
+    }
+    view('guests_merge', [
+        'guests' => $guests,
+        'stats'  => $stats,
+        'keep'   => $keep,
+        'ids'    => array_keys($guests),
+    ]);
+}
+
 function page_rooms(): void
 {
     $allowed = rooms_scope_direction_ids();
