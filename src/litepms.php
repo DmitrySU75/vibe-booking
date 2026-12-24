@@ -485,3 +485,74 @@ function litepms_booking_fields(): array
     // Справочный метод, параметров не требует; читает query — поэтому GET.
     return litepms_call('getBookingFields', [], true);
 }
+
+/**
+ * Одна страница операций кассы LitePMS за период.
+ *
+ * Важно: API принимает параметры ТОЛЬКО в query-строке. Если передать их
+ * в теле запроса, в ответ приходит status=success и пустой список.
+ */
+function litepms_cashbox_page(string $from, string $to, array $filters = [], int $page = 0, int $limit = 200): array
+{
+    $c = litepms_config();
+    if ($c['login'] === '' || $c['hash'] === '') {
+        throw new RuntimeException('Не заданы LITEPMS_LOGIN и LITEPMS_HASH.');
+    }
+    $query = array_merge([
+        'login'       => $c['login'],
+        'hash'        => $c['hash'],
+        'from_date'   => $from,
+        'to_date'     => $to,
+        'type'        => 0,
+        'pay_type_id' => 0,
+        'receiver_id' => 0,
+        'expense_id'  => 0,
+        'income_id'   => 0,
+        'page'        => $page,
+        'limit'       => $limit,
+    ], $filters);
+
+    litepms_rate_wait();
+    $ch = curl_init($c['base'] . 'getCashboxTransaction?' . http_build_query($query));
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => '',
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => $c['timeout'],
+    ]);
+    $raw = (string)curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+
+    $data = json_decode($raw, true);
+    if ($status !== 200 || !is_array($data) || (string)($data['status'] ?? '') !== 'success') {
+        throw new RuntimeException('Lite PMS: getCashboxTransaction: HTTP ' . $status . ', '
+            . mb_substr($raw, 0, 200));
+    }
+    return [
+        'items' => is_array($data['data'] ?? null) ? $data['data'] : [],
+        'count' => (int)($data['count'] ?? 0),
+        'page'  => (int)($data['page'] ?? $page),
+    ];
+}
+
+/**
+ * Все операции кассы за период (постранично).
+ */
+function litepms_cashbox(string $from, string $to, array $filters = [], int $perPage = 200, int $maxPages = 60): array
+{
+    $all = [];
+    for ($page = 0; $page < $maxPages; $page++) {
+        $res = litepms_cashbox_page($from, $to, $filters, $page, $perPage);
+        if (!$res['items']) {
+            break;
+        }
+        foreach ($res['items'] as $item) {
+            $all[] = $item;
+        }
+        if (count($all) >= $res['count']) {
+            break;
+        }
+    }
+    return $all;
+}
