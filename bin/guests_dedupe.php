@@ -58,7 +58,7 @@ foreach ($rows as $row) {
 
 $mergeGroups = array_filter($groups, static fn(array $ids): bool => count($ids) > 1);
 $extra = 0;
-foreach ($mergeGroups + $orgGroups as $ids) {
+foreach ($mergeGroups as $ids) {
     $extra += count($ids) - 1;
 }
 echo 'групп дублей: ', count($mergeGroups), ', лишних карточек: ', $extra, "\n";
@@ -135,7 +135,7 @@ echo 'телефоны приведены: ', count($phoneUpdates), "\n";
 $movedBookings = 0;
 $movedGroups = 0;
 $deleted = 0;
-foreach ($mergeGroups as $ids) {
+foreach ($mergeGroups + $orgGroups as $ids) {
     $keep = (int)min($ids);
     $drop = array_values(array_diff($ids, [$keep]));
     if (!$drop) {
