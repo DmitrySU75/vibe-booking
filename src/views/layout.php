@@ -51,6 +51,9 @@
         <?php if (can('reports.view')): ?>
             <a href="/reports" class="<?= ($active ?? '') === 'reports' ? 'on' : '' ?>">Отчёты</a>
         <?php endif; ?>
+        <?php if (can('payment.view')): ?>
+            <a href="/cashbox" class="<?= ($active ?? '') === 'cashbox' ? 'on' : '' ?>">Касса LitePMS</a>
+        <?php endif; ?>
         <?php if (can('channels.view')): ?>
             <a href="/channels" class="<?= ($active ?? '') === 'channels' ? 'on' : '' ?>">Каналы</a>
         <?php endif; ?>

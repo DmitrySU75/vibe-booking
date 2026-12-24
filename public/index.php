@@ -145,6 +145,7 @@ require __DIR__ . '/../src/routes/structure.php';
 require __DIR__ . '/../src/routes/companies.php';
 require __DIR__ . '/../src/routes/services.php';
 require __DIR__ . '/../src/routes/export.php';
+require __DIR__ . '/../src/routes/cashbox.php';
 require __DIR__ . '/../src/routes/settings_scope.php';
 require __DIR__ . '/../src/routes/settings_dev.php';
 require __DIR__ . '/../src/routes/api.php';
@@ -421,6 +422,14 @@ function dispatch(string $method, string $path): void
     }
     if ($path === '/export/rooms.xlsx' && $method === 'GET') {
         export_rooms();
+        return;
+    }
+    if ($path === '/export/cashbox.xlsx' && $method === 'GET') {
+        export_cashbox();
+        return;
+    }
+    if ($path === '/cashbox' && $method === 'GET') {
+        page_cashbox();
         return;
     }
     if ($path === '/guests/merge' && $method === 'GET') {
