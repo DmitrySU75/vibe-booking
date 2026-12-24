@@ -58,13 +58,51 @@ foreach ($rows as $row) {
 
 $mergeGroups = array_filter($groups, static fn(array $ids): bool => count($ids) > 1);
 $extra = 0;
-foreach ($mergeGroups as $ids) {
+foreach ($mergeGroups + $orgGroups as $ids) {
     $extra += count($ids) - 1;
 }
 echo 'групп дублей: ', count($mergeGroups), ', лишних карточек: ', $extra, "\n";
 
+// Организации без телефона: «Федерация Профсоюзов», ООО «Ромашка» и подобные
+// не склеиваются по телефону, потому что ключа нет. Склеиваем по названию.
+$orgOnly = in_array('--organizations-only', ($argv ?? []), true);
+$orgGroups = [];
+if ($orgOnly) {
+    $normName = static function (string $value): string {
+        $value = mb_strtolower(preg_replace('/\s+/u', ' ', trim($value)) ?? '');
+        return str_replace(['«', '»', '"', '„', '“', '”', '.', ','], '', $value);
+    };
+    foreach ($rows as $row) {
+        if (phone_digits((string)$row['phone']) !== '') {
+            continue;
+        }
+        if (!guest_is_organization_name(
+            (string)$row['last_name'],
+            (string)$row['first_name'],
+            (string)$row['middle_name']
+        )) {
+            continue;
+        }
+        $key = $normName(implode(' ', array_filter([
+            (string)$row['last_name'],
+            (string)$row['first_name'],
+            (string)$row['middle_name'],
+        ], static fn(string $part): bool => trim($part) !== '')));
+        $orgGroups[$key][] = (int)$row['id'];
+    }
+    $orgGroups = array_filter($orgGroups, static fn(array $ids): bool => count($ids) > 1);
+    $orgExtra = 0;
+    foreach ($orgGroups as $ids) {
+        $orgExtra += count($ids) - 1;
+    }
+    echo 'организаций без телефона с повторами: ', count($orgGroups), ', лишних карточек: ', $orgExtra, "\n";
+    foreach ($orgGroups as $key => $ids) {
+        echo '  ', $key, ' → оставить ', min($ids), ', удалить ', count($ids) - 1, "\n";
+    }
+}
+
 $shown = 0;
-foreach ($mergeGroups as $key => $ids) {
+foreach ($mergeGroups + $orgGroups as $key => $ids) {
     if ($shown >= 5) {
         break;
     }

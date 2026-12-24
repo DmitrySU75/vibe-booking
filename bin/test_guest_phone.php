@@ -108,5 +108,15 @@ check(
     guest_find_by_name_phone('Гончаров', 'Сергей', 'Иванович', '9120447444') === null
 );
 
+// Названия организаций — только они склеиваются без телефона
+check('«Федерация Профсоюзов» — организация', guest_is_organization_name('Федерация Профсоюзов'));
+check('ООО в названии — организация', guest_is_organization_name('ООО Ромашка'));
+check('АО отдельным словом', guest_is_organization_name('АО', 'Прогресс'));
+check('название в кавычках', guest_is_organization_name('Гостиница «Ветерок»'));
+check('обычное ФИО — не организация', !guest_is_organization_name('Иванов', 'Иван', 'Иванович'));
+check('«Ипполитов» — не ИП', !guest_is_organization_name('Ипполитов', 'Пётр'));
+check('пустое имя — не организация', !guest_is_organization_name('', ''));
+check('«Петров» без телефона — не организация', !guest_is_organization_name('', 'Петров'));
+
 echo $fail === 0 ? "\nВсе проверки пройдены.\n" : "\nПровалено: $fail\n";
 exit($fail === 0 ? 0 : 1);

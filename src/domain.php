@@ -2321,6 +2321,39 @@ function guest_name_phone_key(string $lastName, string $firstName, string $middl
 /**
  * Индекс гостей по ФИО+телефону. Строится один раз за запрос.
  */
+/**
+ * Похоже ли имя гостя на название организации, а не на человека.
+ * Нужно для склейки дублей без телефона: «Федерация Профсоюзов», ООО «Ромашка».
+ */
+function guest_is_organization_name(string ...$parts): bool
+{
+    $name = trim(implode(' ', array_filter($parts, static fn($v): bool => trim((string)$v) !== '')));
+    if ($name === '') {
+        return false;
+    }
+    $lower = mb_strtolower($name);
+    $markers = [
+        'индивидуальный предприниматель', 'федерац', 'профсоюз', 'компани', 'организац',
+        'учрежден', 'министерств', 'департамент', 'администрац', 'ассоциац', 'союз', 'партия',
+        'фонд ', 'фонд', 'гостиниц', 'отель', 'санатори', 'турфирм', 'турагент', 'предприят',
+    ];
+    foreach ($markers as $marker) {
+        if (mb_strpos($lower, $marker) !== false) {
+            return true;
+        }
+    }
+    // Короткие аббревиатуры — только отдельными словами, иначе поймаем
+    // «Ипполитов» (ИП) или «Иванович» (АНО).
+    if (preg_match('/(^|\s)(ип|ао|пао|зао|оао|ооо|азо|нко|ано|фгбу|фгау|гбу|мбу|гку)(\s|$)/u', $lower)) {
+        return true;
+    }
+    // Название в кавычках — почти всегда организация.
+    if (preg_match('/[«"„]/u', $name)) {
+        return true;
+    }
+    return false;
+}
+
 function guest_name_phone_index(?string $addKey = null, ?int $addId = null, bool $reset = false): array
 {
     static $index = null;
