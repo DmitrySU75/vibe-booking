@@ -38,6 +38,7 @@ require __DIR__ . '/../src/companies.php';
 require __DIR__ . '/../src/services.php';
 require __DIR__ . '/../src/pagination.php';
 require __DIR__ . '/../src/xlsx.php';
+require __DIR__ . '/../src/litepms.php';
 require __DIR__ . '/../src/amenities.php';
 require __DIR__ . '/../src/settings.php';
 require __DIR__ . '/../src/dump.php';
