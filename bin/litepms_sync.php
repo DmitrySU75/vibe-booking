@@ -16,9 +16,13 @@ $GLOBALS['APP_CONFIG'] = $config;
 
 $args = $argv ?? [];
 $days = 7;
+$cashboxDays = 45;
 foreach ($args as $arg) {
     if (preg_match('/^--days=(\d+)$/', (string)$arg, $m)) {
         $days = max(1, min(90, (int)$m[1]));
+    }
+    if (preg_match('/^--cashbox-days=(\d+)$/', (string)$arg, $m)) {
+        $cashboxDays = max(1, min(365, (int)$m[1]));
     }
 }
 
@@ -26,16 +30,17 @@ $php = PHP_BINARY;
 $root = dirname(__DIR__);
 $from = date('Y-m-d', strtotime('-' . $days . ' days'));
 $to = date('Y-m-d', strtotime('+' . 90 . ' days'));
+$cashboxFrom = date('Y-m-d', strtotime('-' . $cashboxDays . ' days'));
 
 $stamp = date('Y-m-d H:i:s');
-echo "[", $stamp, "] синхронизация LitePMS: брони ", $from, " — ", $to, ", касса с ", $from, "\n";
+echo "[", $stamp, "] синхронизация LitePMS: брони ", $from, " — ", $to, ", касса с ", $cashboxFrom, "\n";
 
 $commands = [
     'брони' => $php . ' ' . escapeshellarg($root . '/bin/import_litepms_bookings.php')
         . ' --from=' . escapeshellarg($from) . ' --to=' . escapeshellarg($to)
         . ' --limit=2000 --apply 2>&1',
     'касса' => $php . ' ' . escapeshellarg($root . '/bin/import_litepms_cashbox.php')
-        . ' --from=' . escapeshellarg($from) . ' --apply 2>&1',
+        . ' --from=' . escapeshellarg($cashboxFrom) . ' --apply 2>&1',
 ];
 
 $failed = 0;

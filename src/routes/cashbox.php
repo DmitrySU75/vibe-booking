@@ -7,6 +7,21 @@ declare(strict_types=1);
  */
 
 /**
+ * Название операции для колонки «Операция»: «Оплата проживания», «Оплата за услуги».
+ */
+function cashbox_operation_label(string $incomeTitle): string
+{
+    $title = trim($incomeTitle);
+    if ($title === '') {
+        return 'Оплата';
+    }
+    if (mb_stripos($title, 'оплат') === 0) {
+        return $title;
+    }
+    return 'Оплата за ' . mb_strtolower($title);
+}
+
+/**
  * Список операций за период с признаком привязки к брони.
  * @return array{items:array<int,array<string,mixed>>, linked:float, unlinked:float,
  *               linked_count:int, unlinked_count:int}
@@ -17,6 +32,9 @@ function cashbox_ops(string $from, string $to): array
 
     $find = db()->prepare("SELECT local_id FROM import_map
         WHERE source = 'litepms' AND entity = 'booking' AND external_id = ?");
+    // Операция кассы уже загружена как платёж — это самый точный признак связи с бронью.
+    $findPay = db()->prepare("SELECT id, booking_id, paid_at, amount FROM payments
+        WHERE provider = 'LITEPMS' AND external_id = ? LIMIT 1");
 
     $items = [];
     $linked = 0.0;
@@ -35,6 +53,13 @@ function cashbox_ops(string $from, string $to): array
             $find->execute([$externalBooking]);
             $localId = (int)$find->fetchColumn();
         }
+        $findPay->execute(['LITEPMS-CASH-' . (string)($op['id'] ?? '')]);
+        $payment = $findPay->fetch() ?: null;
+        if ($payment && (int)($payment['booking_id'] ?? 0) > 0) {
+            $localId = (int)$payment['booking_id'];
+        }
+        $incomeTitle = trim((string)($op['income']['title'] ?? ''));
+        $operation = cashbox_operation_label($incomeTitle);
         $isLinked = $localId > 0;
         if ($isLinked) {
             $linked += $amount;
@@ -48,13 +73,17 @@ function cashbox_ops(string $from, string $to): array
             'date'        => (string)($op['date'] ?? ''),
             'amount'      => $amount,
             'pay_type'    => (string)($op['pay_type']['title'] ?? ''),
-            'income'      => (string)($op['income']['title'] ?? ''),
+            'income'      => $incomeTitle,
+            'operation'   => $operation,
             'comment'     => (string)($op['comment'] ?? ''),
             'room'        => (string)($op['room_name'] ?? ''),
             'client'      => (string)($op['client']['name'] ?? ''),
             'external'    => $externalBooking,
             'booking_id'  => $localId,
             'booking_code' => '',
+            'loaded'       => $payment !== null,
+            'payment_at'   => (string)($payment['paid_at'] ?? ''),
+            'payment_id'   => (int)($payment['id'] ?? 0),
         ];
     }
 
@@ -152,10 +181,11 @@ function export_cashbox(): void
         }
         $rows[] = [
             $item['date'],
+            $item['operation'],
             $item['amount'],
             $item['pay_type'],
-            $item['income'],
             $item['booking_code'] !== '' ? $item['booking_code'] : 'не привязано',
+            !empty($item['loaded']) ? 'в базе' : 'не загружено',
             $item['external'],
             $item['room'],
             $item['client'],
@@ -164,7 +194,7 @@ function export_cashbox(): void
     }
     xlsx_download(
         'Касса-LitePMS-' . $from . '-' . $to . '.xlsx',
-        ['Дата', 'Сумма', 'Способ оплаты', 'Статья', 'Бронь', 'Бронь LitePMS', 'Номер', 'Гость', 'Комментарий'],
+        ['Дата', 'Операция', 'Сумма', 'Способ оплаты', 'Бронь', 'Загружено', 'Бронь LitePMS', 'Номер', 'Гость', 'Комментарий'],
         $rows,
         'Касса'
     );

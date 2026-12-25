@@ -2612,6 +2612,33 @@ function payment_add(int $bookingId, float $amount, string $method, string $comm
 }
 
 /**
+ * Пересчитать оплаченную сумму брони по фактическим платежам.
+ * Нужно после импорта, когда строки payments пишутся напрямую, минуя payment_add().
+ */
+function payment_recalc_prepaid(int $bookingId): float
+{
+    if ($bookingId <= 0) {
+        return 0.0;
+    }
+    $paid = booking_paid($bookingId);
+    db()->prepare('UPDATE bookings SET prepaid = ?, updated_at = NOW() WHERE id = ?')
+        ->execute([$paid, $bookingId]);
+    return $paid;
+}
+
+/** Пересчитать оплаченные суммы у набора броней. Возвращает число обновлённых. */
+function payment_recalc_prepaid_many(array $bookingIds): int
+{
+    $ids = array_values(array_unique(array_filter(array_map('intval', $bookingIds), static fn(int $v): bool => $v > 0)));
+    $done = 0;
+    foreach ($ids as $id) {
+        payment_recalc_prepaid($id);
+        $done++;
+    }
+    return $done;
+}
+
+/**
  * Возврат оплаты: пишется отрицательной суммой, поэтому booking_paid и отчёты
  * автоматически учитывают возврат как уменьшение поступлений.
  * Возврат больше, чем реально оплачено, запрещён.

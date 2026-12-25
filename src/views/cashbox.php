@@ -37,22 +37,22 @@
             <thead>
             <tr>
                 <th>Дата</th>
+                <th>Операция</th>
                 <th class="num">Сумма</th>
                 <th>Способ</th>
-                <th>Статья</th>
                 <th>Бронь</th>
-                <th>Комментарий</th>
                 <th>Номер</th>
                 <th>Гость</th>
+                <th>Комментарий</th>
             </tr>
             </thead>
             <tbody>
             <?php foreach ($items as $op): ?>
                 <tr>
-                    <td class="mono"><?= e($op['date']) ?></td>
+                    <td class="mono"><?= e(date('d-m-Y H:i', strtotime($op['date']))) ?></td>
+                    <td><?= e($op['operation']) ?></td>
                     <td class="num"><b><?= e(money((float)$op['amount'])) ?></b></td>
                     <td><?= e($op['pay_type']) ?></td>
-                    <td><?= e($op['income']) ?></td>
                     <td>
                         <?php if ($op['booking_id'] > 0): ?>
                             <a class="link" href="/booking/<?= (int)$op['booking_id'] ?>"><?= e($op['booking_code']) ?></a>
@@ -60,10 +60,15 @@
                             <span class="pill" style="background:#fff3f3;color:#a00">не привязано</span>
                             <span class="muted small">LitePMS #<?= e($op['external'] ?: '—') ?></span>
                         <?php endif; ?>
+                        <?php if (!empty($op['loaded'])): ?>
+                            <br><span class="muted small">в базе<?= $op['payment_at'] !== '' ? ' с ' . e(date('d-m-Y H:i', strtotime((string)$op['payment_at']))) : '' ?></span>
+                        <?php elseif ($op['booking_id'] > 0): ?>
+                            <br><span class="muted small" style="color:#a60">не загружено в базу</span>
+                        <?php endif; ?>
                     </td>
-                    <td class="muted"><?= e($op['comment']) ?></td>
                     <td><?= e($op['room']) ?></td>
                     <td><?= e($op['client']) ?></td>
+                    <td class="muted"><?= e($op['comment']) ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>

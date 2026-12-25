@@ -23,6 +23,7 @@ require __DIR__ . '/../src/settings.php';
 require __DIR__ . '/../src/scope.php';
 require __DIR__ . '/../src/domain.php';
 require __DIR__ . '/../src/services.php';
+require __DIR__ . '/../src/payments.php';
 require __DIR__ . '/../src/litepms.php';
 
 $args = $argv ?? [];
@@ -78,6 +79,7 @@ $stats = [
     'exists' => 0, 'added' => 0, 'amount' => 0.0, 'added_amount' => 0.0,
 ];
 $missing = [];
+$touched = [];
 
 foreach ($ops as $op) {
     $amount = round((float)($op['price'] ?? 0), 2);
@@ -130,9 +132,16 @@ foreach ($ops as $op) {
             mb_substr($comment, 0, 255),
             'litepms-cashbox',
         ]);
+        $touched[$localId] = true;
     }
     $stats['added']++;
     $stats['added_amount'] += $amount;
+}
+
+// Импорт пишет строки payments напрямую, поэтому оплаченную сумму брони пересчитываем явно.
+if ($apply && $touched) {
+    $recalc = payment_recalc_prepaid_many(array_keys($touched));
+    echo 'пересчитано броней (prepaid): ', $recalc, "\n";
 }
 
 echo 'доходных операций: ', $stats['income'], ' на сумму ', number_format($stats['amount'], 2, '.', ' '), "\n";

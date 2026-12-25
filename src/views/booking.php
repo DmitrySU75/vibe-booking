@@ -227,7 +227,7 @@
 </div>
 
 <div class="tab-panel" id="tpanel-payments">
-<?php if (can('payment.edit')): ?>
+<?php if (can('payment.view')): ?>
 <section class="card">
     <h2>Оплаты</h2>
     <div class="cols">
@@ -251,6 +251,7 @@
                 </table>
             <?php endif; ?>
         </div>
+        <?php if (can('payment.edit')): ?>
         <div class="stack">
             <form method="post" action="/booking/<?= (int)$b['id'] ?>/payment" class="stack box">
                 <?= csrf_field() ?>
@@ -305,6 +306,7 @@
                 <span class="muted">Настройки ЮKassa и СБП — в разделе «Настройки».</span>
             </form>
         </div>
+        <?php endif; ?>
     </div>
 </section>
 <?php endif; ?>
