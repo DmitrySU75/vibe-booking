@@ -88,7 +88,8 @@ function pagination_html(array $state, array $extra = []): string
             $html .= '<input type="hidden" name="' . e((string)$key) . '" value="' . e((string)$value) . '">';
         }
     }
-    $html .= '<label>На странице <select name="per" onchange="this.form.submit()">';
+    // CSP запрещает встроенные обработчики: отправку формы делает app.js по data-autosubmit.
+    $html .= '<label>На странице <select name="per" data-autosubmit>';
     foreach (PAGINATION_SIZES as $size) {
         $html .= '<option value="' . $size . '"' . ($size === $per ? ' selected' : '') . '>' . $size . '</option>';
     }

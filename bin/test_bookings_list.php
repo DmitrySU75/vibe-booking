@@ -27,6 +27,7 @@ require __DIR__ . '/../src/settings.php';
 require __DIR__ . '/../src/scope.php';
 require __DIR__ . '/../src/domain.php';
 require __DIR__ . '/../src/payments.php';
+require __DIR__ . '/../src/pagination.php';
 require __DIR__ . '/../src/routes/public.php';
 require __DIR__ . '/../src/routes/pages.php';
 
@@ -84,10 +85,11 @@ $mineOrder = static function (array $rows): array {
 };
 
 // Сортировка по гостю по возрастанию: Иванов должен быть первым.
-$asc = $mineOrder(bookings_search(['sort' => 'guest', 'dir' => 'asc', 'q' => 'Тестов'], 100));
+// Тест проверяет сортировку, а не период по умолчанию («сегодня»): период выключен.
+$asc = $mineOrder(bookings_search(['sort' => 'guest', 'dir' => 'asc', 'period' => 'all', 'q' => 'Тестов'], 100));
 check('сортировка по гостю', ($asc[0] ?? '') === 'Ааа Тестов', (string)($asc[0] ?? ''));
 
-$desc = $mineOrder(bookings_search(['sort' => 'guest', 'dir' => 'desc', 'q' => 'Тестов'], 100));
+$desc = $mineOrder(bookings_search(['sort' => 'guest', 'dir' => 'desc', 'period' => 'all', 'q' => 'Тестов'], 100));
 check('обратная сортировка', ($desc[0] ?? '') === 'Яяя Тестов', (string)($desc[0] ?? ''));
 
 // Фильтр «заезды»: только брони с date_in внутри периода.
@@ -99,7 +101,7 @@ check('фильтр заездов находит брони', count($arrivals) 
 check('фильтр выездов не пуст', count($departures) === 2, 'найдено ' . count($departures));
 
 // Неизвестный sort не ломает запрос.
-$safe = $mineOrder(bookings_search(['sort' => 'drop table bookings', 'dir' => 'asc', 'q' => 'Тестов'], 100));
+$safe = $mineOrder(bookings_search(['sort' => 'drop table bookings', 'dir' => 'asc', 'period' => 'all', 'q' => 'Тестов'], 100));
 check('неизвестная сортировка игнорируется', count($safe) === 2);
 
 // Рендер страницы: сортируемые заголовки и смена статуса в строке.

@@ -29,6 +29,7 @@ require __DIR__ . '/../src/settings.php';
 require __DIR__ . '/../src/scope.php';
 require __DIR__ . '/../src/group.php';
 require __DIR__ . '/../src/domain.php';
+require __DIR__ . '/../src/pagination.php';
 
 $fail = 0;
 function check(string $name, bool $ok, string $detail = ''): void
@@ -94,7 +95,7 @@ $html = render('rooms', [
     'amenityPicker' => static fn(array $a, ?int $l): string => '',
 ]);
 check('номерной фонд: нет сетки .cols вокруг номеров', !str_contains($html, 'class="cols"'), 'найдена .cols');
-check('номерной фонд: заголовок «Номера»', str_contains($html, '<h2>Номера</h2>'));
+check('номерной фонд: заголовок страницы', str_contains($html, 'Номерной фонд'));
 
 // 3. Тарифы: вкладки, блоки на всю ширину, форма периода внутри объекта.
 $html = render('rates', [

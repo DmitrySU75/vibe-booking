@@ -81,7 +81,8 @@ $make('2026-12-23', '2026-12-25');   // эта неделя
 $make('2026-12-10', '2026-12-12');   // этот месяц, но не неделя
 $make('2025-06-01', '2025-06-03');   // прошлый год
 
-$count = static fn(array $f): int => count(bookings_search($f, 100));
+// Точку отсчёта фиксируем: иначе фильтр «сегодня» зависит от даты запуска теста.
+$count = static fn(array $f): int => count(bookings_search($f + ['today' => '2026-12-22'], 100));
 
 check('сегодня — одна бронь', $count(['period' => 'today']) === 1, (string)$count(['period' => 'today']));
 check('неделя — две брони', $count(['period' => 'week']) === 2, (string)$count(['period' => 'week']));

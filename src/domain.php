@@ -2020,7 +2020,12 @@ function bookings_where(array $filters): array
     // Теперь период по умолчанию — сегодня: заезды и выезды за сегодня,
     // проживание — кто живёт сегодня.
     $event = (string)($filters['event'] ?? '');
-    $today = date('Y-m-d');
+    // Точку отсчёта можно передать явно — так фильтр периода детерминирован
+    // и не зависит от календаря на машине разработчика.
+    $today = (string)($filters['today'] ?? '');
+    if ($today === '') {
+        $today = date('Y-m-d');
+    }
     $from = (string)($filters['from'] ?? '');
     $to = (string)($filters['to'] ?? '');
     $period = (string)($filters['period'] ?? '');

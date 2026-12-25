@@ -32,6 +32,7 @@ $pdo->exec("INSERT INTO staff (vibe_user_id, name, role, active) VALUES (900002,
 
 require __DIR__ . '/../src/domain.php';
 require __DIR__ . '/../src/scope.php';
+require __DIR__ . '/../src/audit.php';
 require __DIR__ . '/../src/routes/public.php';
 require __DIR__ . '/../src/routes/pages.php';
 

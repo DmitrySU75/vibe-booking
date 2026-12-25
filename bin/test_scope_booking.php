@@ -121,7 +121,8 @@ check('rooms_in_scope оставляет только свои', array_map(
 ) === [$hotel['room']]);
 
 // Список броней с фильтром доступа не содержит Энергетик.
-$listed = array_map('intval', array_column(bookings_search(['scope' => [$hotel['direction']]], 100), 'id'));
+// Проверяем фильтр доступа, а не период по умолчанию: период выключен.
+$listed = array_map('intval', array_column(bookings_search(['scope' => [$hotel['direction']], 'period' => 'all'], 100), 'id'));
 check('список броней не содержит чужую', !in_array($energyBooking['id'], $listed, true));
 check('список броней содержит свою', in_array($hotelBooking['id'], $listed, true));
 

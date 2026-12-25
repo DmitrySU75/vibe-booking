@@ -152,7 +152,7 @@
                     <span class="muted small mono"><?= e((string)$b['group_code']) ?></span>
                     <?php if (can('booking.edit')): ?>
                         <form method="post" action="/booking/<?= (int)$b['id'] ?>/detach-group"
-                              class="inline-form" onsubmit="return confirm('Вывести бронь из группы?');">
+class="inline-form" data-confirm="Вывести бронь из группы?">
                             <?= csrf_field() ?>
                             <button class="btn btn-sm btn-ghost" type="submit">Вывести из группы</button>
                         </form>
