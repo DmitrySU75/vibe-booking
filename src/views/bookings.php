@@ -136,15 +136,14 @@ foreach (['location', 'direction', 'event', 'status', 'q'] as $key) {
         <tbody>
         <?php foreach ($list as $b): ?>
             <tr class="rowlink" data-href="/booking/<?= (int)$b['id'] ?>">
-                <td class="mono">
+                <td class="pick">
                     <?php if (can('booking.edit')): ?>
-                        <label class="check pick-label">
-                            <input type="checkbox" class="bulk-pick" form="bulk-group" name="ids[]" value="<?= (int)$b['id'] ?>">
-                            <span><?= e($b['code']) ?></span>
-                        </label>
-                    <?php else: ?>
-                        <?= e($b['code']) ?>
+                        <input type="checkbox" class="bulk-pick" form="bulk-group" name="ids[]"
+                               value="<?= (int)$b['id'] ?>" title="Выбрать бронь <?= e($b['code']) ?>">
                     <?php endif; ?>
+                </td>
+                <td class="mono">
+                    <?= e($b['code']) ?>
                     <?php if ((int)($b['group_id'] ?? 0) > 0): ?>
                         <a class="group-chip" href="/groups/<?= (int)$b['group_id'] ?>"
                            title="Групповая заявка <?= e((string)$b['group_code']) ?>">‹ › <?= e(trim((string)($b['group_name'] ?? '')) ?: (string)$b['group_code']) ?></a>

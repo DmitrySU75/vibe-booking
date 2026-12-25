@@ -127,5 +127,14 @@ check('смена статуса в строке', str_contains($html, '/booking
 check('кнопка печати', str_contains($html, 'data-print'));
 check('нет встроенных обработчиков', !preg_match('/on(change|click|submit)=/', $html));
 
+// Колонки шапки и строки должны совпадать по количеству: иначе таблица «едет»
+// и чекбокс оказывается в столбце с кодом брони.
+$thead = (string)(preg_match('~<thead>.*?</thead>~s', $html, $mTh) ? $mTh[0] : '');
+$body = (string)(preg_match('~<tbody>.*?</tr>~s', $html, $mTd) ? $mTd[0] : '');
+$thCount = preg_match_all('~<th[ >]~', $thead);
+$tdCount = preg_match_all('~<td[ >]~', $body);
+check('колонки шапки совпадают со столбцами строки', $thCount > 0 && $thCount === $tdCount,
+    "th={$thCount} td={$tdCount}");
+
 echo $fail === 0 ? "все проверки пройдены\n" : "провалено: $fail\n";
 exit($fail === 0 ? 0 : 1);
